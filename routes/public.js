@@ -18,8 +18,20 @@ const {
   findProductByAnyId,
   getCustomPages,
   getCuratedCollections,
+  getShowrooms,
   logActivity
 } = require('../services/storefrontService');
+const {
+  calculateCheckoutTotals,
+  generateNextInvoiceNumber,
+  getStoreSettings
+} = require('../services/pricingService');
+const { generateInvoicePdfBuffer } = require('../services/pdfService');
+const {
+  sendContactNotificationEmail,
+  sendOrderLifecycleEmail,
+  sendPasswordResetEmail
+} = require('../services/emailService');
 const {
   getRazorpayConfig,
   getPublicRazorpayInfo,
@@ -147,11 +159,44 @@ router.get('/rates/current', (req, res) => {
   }
 });
 
-router.post('/enquiries', authLimiter, (req, res) => {
+router.get('/showrooms', (req, res) => {
+  try {
+    res.json({ showrooms: getShowrooms({ activeOnly: true }) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load showrooms' });
+  }
+});
+
+router.post('/coupons/validate', authLimiter, (req, res) => {
+  try {
+    const code = String(req.body?.code || '').trim();
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!code) return res.status(400).json({ error: 'Please enter a coupon code.' });
+    if (!items.length) return res.status(400).json({ error: 'Add items to your bag before applying a coupon.' });
+
+    const totals = calculateCheckoutTotals(items, code);
+    res.json({
+      ok: true,
+      coupon_code: totals.coupon_code,
+      subtotal: totals.subtotal,
+      discount_amount: totals.discount_amount,
+      shipping_amount: totals.shipping_amount,
+      gst_amount: totals.gst_amount,
+      gst_pct: totals.gst_pct,
+      tax_inclusive: totals.tax_inclusive,
+      total_amount: totals.total_amount
+    });
+  } catch (err) {
+    res.status(err.statusCode || err.status || 400).json({ error: err.message || 'Invalid coupon code.' });
+  }
+});
+
+router.post('/enquiries', authLimiter, async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const phone = String(req.body?.phone || '').trim();
   const email = String(req.body?.email || '').trim();
   const message = String(req.body?.message || '').trim();
+  const subject = String(req.body?.subject || req.body?.product_name || 'Website Enquiry').trim();
 
   if (name.length < 2) return res.status(400).json({ error: 'Please enter your name.' });
   if (phone.length < 7) return res.status(400).json({ error: 'Please enter a valid phone number.' });
@@ -160,12 +205,21 @@ router.post('/enquiries', authLimiter, (req, res) => {
   const info = db.prepare(`
     INSERT INTO enquiries (name, phone, email, message, status)
     VALUES (?, ?, ?, ?, 'New')
-  `).run(name, phone, email, message);
+  `).run(name, phone, email, subject && subject !== 'Website Enquiry' ? `[${subject}] ${message}` : message);
+
+  const id = Number(info.lastInsertRowid);
+  let emailResult = { sent: false };
+  try {
+    emailResult = await sendContactNotificationEmail({ id, name, phone, email, message, subject });
+  } catch (err) {
+    emailResult = { sent: false, error: err.message };
+  }
 
   res.status(201).json({
     ok: true,
-    id: Number(info.lastInsertRowid),
-    message: 'Thank you! We will contact you soon.'
+    id,
+    email_sent: !!emailResult.sent,
+    message: 'Thank you! Your enquiry has been received and our team will contact you shortly.'
   });
 });
 
@@ -271,12 +325,127 @@ router.get('/customer/orders', (req, res) => {
   `).all(customer.id);
 
   const itemsStmt = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC');
+  const histStmt = db.prepare('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id ASC');
   const enriched = orders.map(o => ({
     ...o,
-    items: itemsStmt.all(o.id)
+    items: itemsStmt.all(o.id),
+    timeline: histStmt.all(o.id)
   }));
 
   res.json({ orders: enriched });
+});
+
+router.put('/customer/profile', (req, res) => {
+  const customer = getCustomerFromRequest(req);
+  if (!customer) return res.status(401).json({ error: 'Login required' });
+
+  const name = String(req.body?.name ?? customer.name).trim();
+  const email = String(req.body?.email ?? customer.email).trim().toLowerCase();
+  const address = String(req.body?.address ?? customer.address).trim();
+  if (name.length < 2) return res.status(400).json({ error: 'Enter your full name (min 2 characters).' });
+
+  if (email) {
+    const clash = db.prepare('SELECT id FROM customers WHERE email = ? AND id != ?').get(email, customer.id);
+    if (clash) return res.status(409).json({ error: 'Another account already uses this email address.' });
+  }
+
+  db.prepare(`
+    UPDATE customers SET name = ?, email = ?, address = ?, updated_at = datetime('now') WHERE id = ?
+  `).run(name, email, address, customer.id);
+
+  const updated = db.prepare('SELECT id, name, email, phone, address FROM customers WHERE id = ?').get(customer.id);
+  res.json({ customer: updated });
+});
+
+router.post('/customer/forgot-password', authLimiter, async (req, res) => {
+  const identifier = String(req.body?.identifier || req.body?.email || '').trim();
+  if (!identifier) return res.status(400).json({ error: 'Enter your registered email address or mobile number.' });
+
+  const phone = normalizePhone(identifier);
+  const email = identifier.toLowerCase();
+  const customer = db.prepare(`
+    SELECT * FROM customers WHERE (? != '' AND email = ?) OR (? != '' AND phone = ?) LIMIT 1
+  `).get(email, email, phone, phone);
+
+  if (customer && customer.email) {
+    const rawToken = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const tokenHash = hashToken(rawToken);
+    db.prepare(`
+      INSERT INTO password_reset_tokens (customer_id, token_hash, expires_at)
+      VALUES (?, ?, datetime('now', '+60 minutes'))
+    `).run(customer.id, tokenHash);
+
+    const origin = `${req.protocol}://${req.get('host')}`;
+    try {
+      await sendPasswordResetEmail(customer, rawToken, origin);
+    } catch (err) {
+      console.warn('Password reset email error:', err.message);
+    }
+  }
+
+  res.json({
+    ok: true,
+    message: 'If an account with a registered email exists, password reset instructions have been sent.'
+  });
+});
+
+router.post('/customer/reset-password', authLimiter, (req, res) => {
+  const token = String(req.body?.token || '').trim().toUpperCase();
+  const password = String(req.body?.password || '');
+  if (!token) return res.status(400).json({ error: 'Reset token is required.' });
+  if (password.length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+
+  const row = db.prepare(`
+    SELECT * FROM password_reset_tokens
+    WHERE token_hash = ? AND used_at IS NULL AND datetime(expires_at) > datetime('now')
+    ORDER BY id DESC LIMIT 1
+  `).get(hashToken(token));
+
+  if (!row) return res.status(400).json({ error: 'Invalid or expired password reset token.' });
+
+  const hash = bcrypt.hashSync(password, 10);
+  transaction(() => {
+    db.prepare(`UPDATE customers SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(hash, row.customer_id);
+    db.prepare(`UPDATE password_reset_tokens SET used_at = datetime('now') WHERE id = ?`).run(row.id);
+    db.prepare(`DELETE FROM customer_sessions WHERE customer_id = ?`).run(row.customer_id);
+  });
+
+  res.json({ ok: true, message: 'Password updated successfully. You can now sign in with your new password.' });
+});
+
+router.get('/customer/orders/:id/invoice.pdf', async (req, res) => {
+  const customer = getCustomerFromRequest(req);
+  if (!customer) return res.status(401).json({ error: 'Login required' });
+
+  const idOrNum = String(req.params.id || '').trim();
+  const order = db.prepare(`
+    SELECT * FROM orders WHERE (CAST(id AS TEXT) = ? OR order_number = ?) LIMIT 1
+  `).get(idOrNum, idOrNum);
+
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (Number(order.customer_id) !== Number(customer.id)) {
+    return res.status(403).json({ error: 'Access denied to this invoice.' });
+  }
+
+  if (!order.invoice_number) {
+    const inv = generateNextInvoiceNumber(order.id);
+    db.prepare(`UPDATE orders SET invoice_number = ?, invoice_generated_at = datetime('now') WHERE id = ?`).run(inv, order.id);
+    order.invoice_number = inv;
+    order.invoice_generated_at = new Date().toISOString();
+  }
+
+  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(order.id);
+  const storeSettings = getStoreSettings();
+  try {
+    const pdfBuf = await generateInvoicePdfBuffer(order, items, storeSettings);
+    const fname = String(order.invoice_number || order.order_number).replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${fname}.pdf"`);
+    res.send(pdfBuf);
+  } catch (err) {
+    console.error('Customer invoice PDF error:', err);
+    res.status(500).json({ error: 'Could not generate invoice PDF.' });
+  }
 });
 
 // ---- Shared Checkout Helpers & Order Creation ----
@@ -399,6 +568,13 @@ function insertOrderAndDecrementStockTx({
   customerPhone,
   shippingAddress,
   subtotal,
+  discountAmount = 0,
+  couponCode = '',
+  couponId = null,
+  shippingAmount = 0,
+  gstAmount = 0,
+  gstPct = 3,
+  totalAmount = null,
   lineItems,
   paymentMethod,
   paymentStatus = 'Pending',
@@ -414,34 +590,51 @@ function insertOrderAndDecrementStockTx({
     SET stock_qty = MAX(0, stock_qty - ?), sales_count = sales_count + ?, updated_at = datetime('now')
     WHERE id = ? AND stock_qty >= ?
   `);
+  const insMove = db.prepare(`
+    INSERT INTO stock_movements (product_id, product_name, sku, change_qty, previous_qty, new_qty, reason, reference_type, reference_id, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, 'order_placed', 'order', ?, 'Checkout')
+  `);
+
   for (const item of lineItems) {
+    const prodBefore = db.prepare('SELECT stock_qty FROM products WHERE id = ?').get(item.product_id);
     const upd = updStock.run(item.quantity, item.quantity, item.product_id, item.quantity);
     if (!upd.changes) {
       const err = new Error(`Insufficient stock for "${item.product_name}".`);
       err.status = 409;
       throw err;
     }
+    item._prev_stock = Number(prodBefore?.stock_qty ?? 0);
   }
 
+  const grandTotal = totalAmount !== null && totalAmount !== undefined ? Number(totalAmount) : Number(subtotal);
   const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const randTag = crypto.randomBytes(2).toString('hex').toUpperCase();
   const orderNumber = `SDJ-${dateTag}-${randTag}`;
+  const invoiceNumber = generateNextInvoiceNumber(0);
 
   const ordInfo = db.prepare(`
     INSERT INTO orders (
-      order_number, customer_id, customer_name, customer_email, customer_phone,
-      shipping_address, subtotal, total_amount, payment_method, payment_status, order_status,
+      order_number, invoice_number, invoice_generated_at,
+      customer_id, customer_name, customer_email, customer_phone, shipping_address,
+      subtotal, discount_amount, coupon_code, shipping_amount, gst_amount, gst_pct, total_amount,
+      payment_method, payment_status, order_status,
       payment_gateway, razorpay_order_id, razorpay_payment_id, razorpay_signature, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     orderNumber,
+    invoiceNumber,
     customerId,
     customerName,
     customerEmail,
     customerPhone,
     shippingAddress,
     subtotal,
-    subtotal,
+    discountAmount,
+    couponCode,
+    shippingAmount,
+    gstAmount,
+    gstPct,
+    grandTotal,
     paymentMethod,
     paymentStatus,
     orderStatus,
@@ -454,15 +647,58 @@ function insertOrderAndDecrementStockTx({
 
   const orderId = Number(ordInfo.lastInsertRowid);
   const insItem = db.prepare(`
-    INSERT INTO order_items (order_id, product_id, product_name, sku, unit_price, quantity, line_total)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO order_items (
+      order_id, product_id, product_name, sku, purity, weight_grams,
+      gold_value, making_charges, wastage_amount, stone_charges, discount_amount, gst_amount, variant_name,
+      unit_price, quantity, line_total
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const item of lineItems) {
-    insItem.run(orderId, item.product_id, item.product_name, item.sku, item.unit_price, item.quantity, item.line_total);
+    insItem.run(
+      orderId,
+      item.product_id,
+      item.product_name,
+      item.sku || '',
+      item.purity || '',
+      Number(item.weight_grams || 0),
+      Number(item.gold_value || 0),
+      Number(item.making_charges || 0),
+      Number(item.wastage_amount || 0),
+      Number(item.stone_charges || 0),
+      Number(item.item_discount_amount || item.discount_amount || 0),
+      Number(item.gst_amount || 0),
+      item.variant_name || '',
+      item.unit_price,
+      item.quantity,
+      item.line_total
+    );
+    insMove.run(
+      item.product_id,
+      item.product_name,
+      item.sku || '',
+      -Number(item.quantity),
+      item._prev_stock,
+      Math.max(0, item._prev_stock - Number(item.quantity)),
+      orderId
+    );
   }
 
+  if (couponId) {
+    db.prepare(`UPDATE coupons SET used_count = used_count + 1, updated_at = datetime('now') WHERE id = ?`).run(couponId);
+  }
+
+  db.prepare(`
+    INSERT INTO order_status_history (order_id, status, note, changed_by)
+    VALUES (?, ?, ?, ?)
+  `).run(
+    orderId,
+    orderStatus,
+    `${paymentStatus} — ${paymentGateway === 'razorpay' ? `Paid online via ${paymentMethod}` : `Order placed (${paymentMethod})`}`,
+    customerName || 'Customer'
+  );
+
   const created = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
-  created.items = lineItems;
+  created.items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(orderId);
   return created;
 }
 
@@ -500,7 +736,7 @@ function finalizeVerifiedRazorpayPayment({
     let snapshot = {};
     try { snapshot = JSON.parse(payRow.raw_payload_json || '{}'); } catch {}
     const checkout = snapshot.checkout || {};
-    const { subtotal, lineItems } = priceAndValidateItems(checkout.items || []);
+    const totals = calculateCheckoutTotals(checkout.items || [], checkout.coupon_code || '');
 
     const customerId = upsertCustomerTx({
       loggedCustomerId: payRow.customer_id,
@@ -517,8 +753,15 @@ function finalizeVerifiedRazorpayPayment({
       customerEmail: payRow.customer_email,
       customerPhone: payRow.customer_phone,
       shippingAddress: checkout.shipping_address || 'Showroom Pickup',
-      subtotal: Number(payRow.amount || subtotal),
-      lineItems,
+      subtotal: totals.subtotal,
+      discountAmount: totals.discount_amount,
+      couponCode: totals.coupon_code,
+      couponId: totals.coupon_id,
+      shippingAmount: totals.shipping_amount,
+      gstAmount: totals.gst_amount,
+      gstPct: totals.gst_pct,
+      totalAmount: Number(payRow.amount || totals.total_amount),
+      lineItems: totals.items,
       paymentMethod: prettyMethod,
       paymentStatus: 'Paid',
       orderStatus: 'Confirmed',
@@ -562,7 +805,7 @@ function finalizeVerifiedRazorpayPayment({
 }
 
 // ---- Optional Cash on Delivery / Showroom Pickup Checkout ----
-router.post('/orders', authLimiter, (req, res) => {
+router.post('/orders', authLimiter, async (req, res) => {
   const loggedCustomer = getCustomerFromRequest(req);
   try {
     const {
@@ -574,9 +817,10 @@ router.post('/orders', authLimiter, (req, res) => {
       notes,
       rawItems
     } = validateCheckoutCustomer(req.body, loggedCustomer);
+    const couponCode = String(req.body?.coupon_code || '').trim();
 
     const result = transaction(() => {
-      const { subtotal, lineItems } = priceAndValidateItems(rawItems);
+      const totals = calculateCheckoutTotals(rawItems, couponCode);
       const customerId = upsertCustomerTx({
         loggedCustomerId: loggedCustomer?.id || null,
         customerName,
@@ -591,29 +835,41 @@ router.post('/orders', authLimiter, (req, res) => {
         customerEmail,
         customerPhone,
         shippingAddress,
-        subtotal,
-        lineItems,
+        subtotal: totals.subtotal,
+        discountAmount: totals.discount_amount,
+        couponCode: totals.coupon_code,
+        couponId: totals.coupon_id,
+        shippingAmount: totals.shipping_amount,
+        gstAmount: totals.gst_amount,
+        gstPct: totals.gst_pct,
+        totalAmount: totals.total_amount,
+        lineItems: totals.items,
         paymentMethod,
         paymentStatus: 'Pending',
-        orderStatus: 'Pending',
+        orderStatus: 'New',
         paymentGateway: 'manual',
         notes
       });
 
-      // Record pending COD / Showroom payment entry in payments ledger
       db.prepare(`
         INSERT INTO payments (
           order_id, order_number, customer_id, customer_name, customer_phone, customer_email,
           gateway, mode, amount, currency, method, status
         ) VALUES (?, ?, ?, ?, ?, ?, 'cod', 'manual', ?, 'INR', ?, 'Pending')
-      `).run(order.id, order.order_number, customerId, customerName, customerPhone, customerEmail, subtotal, paymentMethod);
+      `).run(order.id, order.order_number, customerId, customerName, customerPhone, customerEmail, totals.total_amount, paymentMethod);
 
       return order;
     });
 
+    try {
+      await sendOrderLifecycleEmail(result, result.items, 'order_confirmation', { attachInvoice: true });
+    } catch (emailErr) {
+      console.warn('Order confirmation email warning:', emailErr.message);
+    }
+
     res.status(201).json({ ok: true, order: result });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message || 'Could not place order.' });
+    res.status(err.statusCode || err.status || 500).json({ error: err.message || 'Could not place order.' });
   }
 });
 
@@ -635,9 +891,10 @@ router.post('/payments/razorpay/create-order', authLimiter, async (req, res) => 
       notes,
       rawItems
     } = validateCheckoutCustomer(req.body, loggedCustomer);
+    const couponCode = String(req.body?.coupon_code || '').trim();
 
-    const { subtotal, lineItems } = priceAndValidateItems(rawItems);
-    if (subtotal <= 0) {
+    const totals = calculateCheckoutTotals(rawItems, couponCode);
+    if (totals.total_amount <= 0) {
       return res.status(400).json({
         error: 'Online payment requires priced items. For "Enquire" pieces, please choose Cash on Delivery or Showroom Pickup.'
       });
@@ -645,11 +902,12 @@ router.post('/payments/razorpay/create-order', authLimiter, async (req, res) => 
 
     const receipt = `rcpt_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
     const rzpOrder = await createRazorpayOrder({
-      amountInr: subtotal,
+      amountInr: totals.total_amount,
       receipt,
       notes: {
         customer_name: customerName,
         customer_phone: customerPhone,
+        coupon_code: totals.coupon_code || '',
         shipping_address: shippingAddress.slice(0, 120)
       }
     });
@@ -658,7 +916,19 @@ router.post('/payments/razorpay/create-order', authLimiter, async (req, res) => 
       checkout: {
         shipping_address: shippingAddress,
         notes,
-        items: lineItems.map(i => ({ product_id: i.product_id, quantity: i.quantity }))
+        coupon_code: totals.coupon_code,
+        items: totals.items.map(i => ({
+          product_id: i.product_id,
+          quantity: i.quantity,
+          variant_name: i.variant_name || ''
+        }))
+      },
+      totals: {
+        subtotal: totals.subtotal,
+        discount_amount: totals.discount_amount,
+        shipping_amount: totals.shipping_amount,
+        gst_amount: totals.gst_amount,
+        total_amount: totals.total_amount
       },
       razorpay_order: rzpOrder
     };
@@ -675,7 +945,7 @@ router.post('/payments/razorpay/create-order', authLimiter, async (req, res) => 
       customerEmail,
       cfg.mode,
       rzpOrder.id,
-      subtotal,
+      totals.total_amount,
       JSON.stringify(snapshot)
     );
 
@@ -685,7 +955,8 @@ router.post('/payments/razorpay/create-order', authLimiter, async (req, res) => 
       payment_record_id: Number(payInfo.lastInsertRowid),
       razorpay_order_id: rzpOrder.id,
       amount_paise: rzpOrder.amount,
-      amount: subtotal,
+      amount: totals.total_amount,
+      totals: snapshot.totals,
       currency: rzpOrder.currency || 'INR',
       prefill: {
         name: customerName,
@@ -694,7 +965,7 @@ router.post('/payments/razorpay/create-order', authLimiter, async (req, res) => 
       }
     });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message || 'Could not initialize Razorpay order.' });
+    res.status(err.statusCode || err.status || 500).json({ error: err.message || 'Could not initialize Razorpay order.' });
   }
 });
 
@@ -739,9 +1010,17 @@ router.post('/payments/razorpay/verify', authLimiter, async (req, res) => {
       rawPayload: fetched || { source: 'checkout_verify' }
     });
 
+    if (!result.duplicate && result.order) {
+      try {
+        await sendOrderLifecycleEmail(result.order, result.order.items, 'payment_paid', { attachInvoice: true });
+      } catch (emailErr) {
+        console.warn('Payment confirmation email warning:', emailErr.message);
+      }
+    }
+
     res.json({ ok: true, duplicate: result.duplicate, order: result.order, payment: result.payment });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message || 'Could not verify Razorpay payment.' });
+    res.status(err.statusCode || err.status || 500).json({ error: err.message || 'Could not verify Razorpay payment.' });
   }
 });
 

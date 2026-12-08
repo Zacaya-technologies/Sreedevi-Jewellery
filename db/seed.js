@@ -184,7 +184,24 @@ function seedDatabase() {
         const pid = Number(info.lastInsertRowid);
         p.imgs.forEach((url, idx) => {
           insImg.run(pid, url, idx === 0 ? 1 : 0, idx);
-        });
+          // 9. Seed default Showroom location if empty
+    const showroomCount = db.prepare('SELECT COUNT(*) AS c FROM showrooms').get().c;
+    if (showroomCount === 0) {
+      db.prepare(`
+        INSERT INTO showrooms (name, address, phone, email, hours, maps_url, embed_url, directions_url, is_primary, is_active, display_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)
+      `).run(
+        'Shree Devi Jewellers — Gandhipuram Main Showroom',
+        '1076, Cross Cut Road, Gandhipuram, Coimbatore – 641012.',
+        '+91 98431 44252',
+        'shreedevijewellers@gmail.com',
+        'Mon – Sun: 10:00 AM – 8:30 PM',
+        'https://maps.google.com/?q=1076+Cross+Cut+Road+Gandhipuram+Coimbatore+641012',
+        'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3916.285611673296!2d76.96559097424228!3d11.017184554708367!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba858545bbe5f1b%3A0x96c51a4af424cc9!2s1076%2C%20Cross%20Cut%20Rd%2C%20Gandhipuram%2C%20Coimbatore%2C%20Tamil%20Nadu%20641012!5e0!3m2!1sen!2sin!4v1795063845720!5m2!1sen!2sin',
+        'https://www.google.com/maps/dir/?api=1&destination=11.017184554708367,76.96559097424228'
+      );
+    }
+  });
       }
     }
 
@@ -400,7 +417,33 @@ function seedDatabase() {
         }
       },
       product_price_settings: {
-        disable_auto_rate_pricing: true
+        disable_auto_rate_pricing: false
+      },
+      store_settings: {
+        business_name: 'Shree Devi Jewellers',
+        legal_name: '',
+        address: '1076, Cross Cut Road, Gandhipuram, Coimbatore – 641012.',
+        phone: '+91 98431 44252',
+        email: 'shreedevijewellers@gmail.com',
+        gstin: '',
+        state_code: '33',
+        state_name: 'Tamil Nadu',
+        default_gst_pct: 3,
+        tax_inclusive: false,
+        shipping_charge: 0,
+        free_shipping_threshold: 25000,
+        invoice_prefix: 'SDJ-INV-',
+        next_invoice_seq: 1001,
+        logo_url: 'images/logo.png'
+      },
+      email_settings: {
+        from_name: 'Shree Devi Jewellers',
+        from_email: '',
+        recipient_email: 'shreedevijewellers@gmail.com',
+        reply_to_email: 'shreedevijewellers@gmail.com',
+        notify_on_contact: true,
+        notify_on_order: true,
+        notify_on_status: true
       }
     };
 
@@ -596,6 +639,24 @@ function seedDatabase() {
           insMenu.run(grpId, lbl, itemUrl, 'link', grp.label, ico, iIdx + 1);
         });
       });
+    }
+
+    // 9. Seed default Showroom location if empty
+    const showroomCount = db.prepare('SELECT COUNT(*) AS c FROM showrooms').get().c;
+    if (showroomCount === 0) {
+      db.prepare(`
+        INSERT INTO showrooms (name, address, phone, email, hours, maps_url, embed_url, directions_url, is_primary, is_active, display_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)
+      `).run(
+        'Shree Devi Jewellers — Gandhipuram Main Showroom',
+        '1076, Cross Cut Road, Gandhipuram, Coimbatore – 641012.',
+        '+91 98431 44252',
+        'shreedevijewellers@gmail.com',
+        'Mon – Sun: 10:00 AM – 8:30 PM',
+        'https://maps.google.com/?q=1076+Cross+Cut+Road+Gandhipuram+Coimbatore+641012',
+        'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3916.285611673296!2d76.96559097424228!3d11.017184554708367!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba858545bbe5f1b%3A0x96c51a4af424cc9!2s1076%2C%20Cross%20Cut%20Rd%2C%20Gandhipuram%2C%20Coimbatore%2C%20Tamil%20Nadu%20641012!5e0!3m2!1sen!2sin!4v1795063845720!5m2!1sen!2sin',
+        'https://www.google.com/maps/dir/?api=1&destination=11.017184554708367,76.96559097424228'
+      );
     }
   });
 

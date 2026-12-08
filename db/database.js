@@ -267,6 +267,91 @@ function initSchema() {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS coupons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      description TEXT NOT NULL DEFAULT '',
+      discount_type TEXT NOT NULL DEFAULT 'percent' CHECK(discount_type IN ('percent', 'fixed')),
+      discount_value REAL NOT NULL DEFAULT 0,
+      max_discount REAL NOT NULL DEFAULT 0,
+      min_order_value REAL NOT NULL DEFAULT 0,
+      usage_limit INTEGER NOT NULL DEFAULT 0,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      category_ids_json TEXT NOT NULL DEFAULT '[]',
+      product_ids_json TEXT NOT NULL DEFAULT '[]',
+      starts_at TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS showrooms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      hours TEXT NOT NULL DEFAULT '',
+      maps_url TEXT NOT NULL DEFAULT '',
+      embed_url TEXT NOT NULL DEFAULT '',
+      directions_url TEXT NOT NULL DEFAULT '',
+      is_primary INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      display_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS order_status_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      changed_by TEXT NOT NULL DEFAULT 'System',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER,
+      product_name TEXT NOT NULL DEFAULT '',
+      sku TEXT NOT NULL DEFAULT '',
+      change_qty INTEGER NOT NULL DEFAULT 0,
+      previous_qty INTEGER NOT NULL DEFAULT 0,
+      new_qty INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      reference_type TEXT NOT NULL DEFAULT '',
+      reference_id TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT 'System',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL,
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS email_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recipient TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL DEFAULT '',
+      event_type TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'sent',
+      provider_id TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS activity_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       admin_id INTEGER,
@@ -291,6 +376,10 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
     CREATE INDEX IF NOT EXISTS idx_curated_col_order ON curated_collections(display_order, is_visible);
     CREATE INDEX IF NOT EXISTS idx_curated_col_prod ON curated_collection_products(product_id);
+    CREATE INDEX IF NOT EXISTS idx_coupons_code ON coupons(code);
+    CREATE INDEX IF NOT EXISTS idx_showrooms_order ON showrooms(display_order, is_active);
+    CREATE INDEX IF NOT EXISTS idx_order_hist_order ON order_status_history(order_id);
+    CREATE INDEX IF NOT EXISTS idx_stock_mov_prod ON stock_movements(product_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at);
   `);
 
@@ -302,13 +391,93 @@ function initSchema() {
   };
 
   ensureColumn('nav_menus', 'icon', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('orders', 'razorpay_order_id', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('orders', 'razorpay_payment_id', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('orders', 'razorpay_signature', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('orders', 'payment_gateway', "TEXT NOT NULL DEFAULT 'manual'");
-  ensureColumn('orders', 'refund_id', "TEXT NOT NULL DEFAULT ''");
-  ensureColumn('orders', 'refund_amount', 'REAL NOT NULL DEFAULT 0');
-  ensureColumn('orders', 'refund_status', "TEXT NOT NULL DEFAULT 'None'");
+  ensureColumn('products', 'barcode', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('products', 'pricing_mode', "TEXT NOT NULL DEFAULT 'manual'");
+  ensureColumn('products', 'net_weight_grams', 'REAL');
+  ensureColumn('products', 'making_charge_type', "TEXT NOT NULL DEFAULT 'flat'");
+  ensureColumn('products', 'making_charge_value', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('products', 'wastage_pct', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('products', 'stone_charges', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('products', 'discount_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('products', 'gst_pct', 'REAL');
+  ensureColumn('products', 'variants_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('products', 'low_stock_threshold', 'INTEGER NOT NULL DEFAULT 5');
+
+  ensureColumn('order_items', 'purity', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('order_items', 'weight_grams', 'REAL');
+  ensureColumn('order_items', 'gold_value', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'making_charges', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'wastage_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'stone_charges', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'discount_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'gst_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('order_items', 'variant_name', "TEXT NOT NULL DEFAULT ''");
+
+  const ordCols = db.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
+  if (!ordCols.includes('invoice_number')) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec(`
+      CREATE TABLE orders_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_number TEXT NOT NULL UNIQUE,
+        invoice_number TEXT NOT NULL DEFAULT '',
+        invoice_generated_at TEXT,
+        customer_id INTEGER NOT NULL,
+        customer_name TEXT NOT NULL,
+        customer_email TEXT NOT NULL DEFAULT '',
+        customer_phone TEXT NOT NULL,
+        shipping_address TEXT NOT NULL DEFAULT '',
+        subtotal REAL NOT NULL DEFAULT 0,
+        coupon_code TEXT NOT NULL DEFAULT '',
+        discount_amount REAL NOT NULL DEFAULT 0,
+        shipping_amount REAL NOT NULL DEFAULT 0,
+        gst_amount REAL NOT NULL DEFAULT 0,
+        gst_pct REAL NOT NULL DEFAULT 0,
+        total_amount REAL NOT NULL DEFAULT 0,
+        payment_method TEXT NOT NULL DEFAULT 'Showroom / COD',
+        payment_status TEXT NOT NULL DEFAULT 'Pending' CHECK(payment_status IN ('Pending', 'Paid', 'Failed', 'Partially Refunded', 'Refunded')),
+        order_status TEXT NOT NULL DEFAULT 'New' CHECK(order_status IN ('Pending', 'New', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned', 'Refunded')),
+        payment_gateway TEXT NOT NULL DEFAULT 'manual',
+        razorpay_order_id TEXT NOT NULL DEFAULT '',
+        razorpay_payment_id TEXT NOT NULL DEFAULT '',
+        razorpay_signature TEXT NOT NULL DEFAULT '',
+        refund_id TEXT NOT NULL DEFAULT '',
+        refund_amount REAL NOT NULL DEFAULT 0,
+        refund_status TEXT NOT NULL DEFAULT 'None',
+        courier_name TEXT NOT NULL DEFAULT '',
+        tracking_id TEXT NOT NULL DEFAULT '',
+        tracking_url TEXT NOT NULL DEFAULT '',
+        shipped_at TEXT,
+        delivered_at TEXT,
+        return_status TEXT NOT NULL DEFAULT 'None',
+        return_reason TEXT NOT NULL DEFAULT '',
+        returned_at TEXT,
+        restocked INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT
+      );
+      INSERT INTO orders_v2 (
+        id, order_number, customer_id, customer_name, customer_email, customer_phone,
+        shipping_address, subtotal, total_amount, payment_method, payment_status, order_status,
+        payment_gateway, razorpay_order_id, razorpay_payment_id, razorpay_signature,
+        refund_id, refund_amount, refund_status, notes, created_at, updated_at
+      )
+      SELECT
+        id, order_number, customer_id, customer_name, customer_email, customer_phone,
+        shipping_address, subtotal, total_amount, payment_method, payment_status, order_status,
+        COALESCE(payment_gateway, 'manual'), COALESCE(razorpay_order_id, ''), COALESCE(razorpay_payment_id, ''), COALESCE(razorpay_signature, ''),
+        COALESCE(refund_id, ''), COALESCE(refund_amount, 0), COALESCE(refund_status, 'None'), notes, created_at, updated_at
+      FROM orders;
+      DROP TABLE orders;
+      ALTER TABLE orders_v2 RENAME TO orders;
+      CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
+      CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(order_status);
+      CREATE INDEX IF NOT EXISTS idx_orders_invoice ON orders(invoice_number);
+    `);
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
 
   const payCols = db.prepare('PRAGMA table_info(payments)').all().map(c => c.name);
   if (!payCols.includes('gateway')) {

@@ -1,6 +1,7 @@
 const { db } = require('../db/database');
 const { getLatestRate, getRateApiConfig } = require('./ratesService');
 const { getPublicRazorpayInfo } = require('./razorpayService');
+const { getStoreSettings, calculateProductPricing, parseVariants } = require('./pricingService');
 
 function getAllWebsiteContent() {
   const rows = db.prepare('SELECT key, value_json FROM website_content').all();
@@ -23,7 +24,7 @@ function setWebsiteContent(key, value) {
   `).run(key, JSON.stringify(value));
 }
 
-function formatProductRow(row, imageRows) {
+function formatProductRow(row, imageRows, latestRate = null, storeSettings = null) {
   const imgs = (imageRows || []).map(im => im.image_url);
   if (row.featured_image && !imgs.includes(row.featured_image)) {
     imgs.unshift(row.featured_image);
@@ -37,11 +38,16 @@ function formatProductRow(row, imageRows) {
     meta = {};
   }
 
+  const variants = parseVariants(row.variants_json);
+  const pricing = calculateProductPricing(row, latestRate, storeSettings);
+  const effectivePrice = pricing.unit_price;
+
   return {
     db_id: row.id,
     id: row.legacy_id || String(row.id),
     legacy_id: row.legacy_id || null,
     sku: row.sku || '',
+    barcode: row.barcode || '',
     name: row.name,
     description: row.description || '',
     desc: row.description || '',
@@ -50,12 +56,27 @@ function formatProductRow(row, imageRows) {
     cat: row.category_name,
     collection_name: row.collection_name || '',
     coll: row.collection_name || '',
-    price: Number(row.price) || 0,
+    price: effectivePrice,
+    base_price: Number(row.price) || 0,
     mrp: Number(row.mrp) || 0,
+    pricing_mode: pricing.pricing_mode,
+    is_auto_priced: pricing.is_auto_priced,
+    net_weight_grams: row.net_weight_grams === null || row.net_weight_grams === undefined
+      ? (row.weight_grams === null || row.weight_grams === undefined ? null : Number(row.weight_grams))
+      : Number(row.net_weight_grams),
     weight_grams: row.weight_grams === null || row.weight_grams === undefined ? null : Number(row.weight_grams),
     wt: row.weight_grams === null || row.weight_grams === undefined ? '' : Number(row.weight_grams),
     purity: row.purity || '',
+    making_charge_type: row.making_charge_type || 'flat',
+    making_charge_value: Number(row.making_charge_value) || 0,
+    wastage_pct: Number(row.wastage_pct) || 0,
+    stone_charges: Number(row.stone_charges) || 0,
+    discount_amount: Number(row.discount_amount) || 0,
+    gst_pct: pricing.gst_pct,
+    pricing_breakdown: pricing,
+    variants,
     stock_qty: Number(row.stock_qty ?? 0),
+    low_stock_threshold: Number(row.low_stock_threshold ?? 2),
     is_featured: !!row.is_featured,
     feat: !!row.is_featured,
     is_published: !!row.is_published,
@@ -127,7 +148,9 @@ function getProducts(opts = {}) {
     imgMap.get(im.product_id).push(im);
   }
 
-  return rows.map(r => formatProductRow(r, imgMap.get(r.id)));
+  const latestRate = getLatestRate();
+  const storeSettings = getStoreSettings();
+  return rows.map(r => formatProductRow(r, imgMap.get(r.id), latestRate, storeSettings));
 }
 
 function findProductByAnyId(idOrLegacy) {
@@ -144,7 +167,7 @@ function findProductByAnyId(idOrLegacy) {
   const imgs = db.prepare(`
     SELECT * FROM product_images WHERE product_id = ? ORDER BY is_featured DESC, sort_order ASC, id ASC
   `).all(row.id);
-  return formatProductRow(row, imgs);
+  return formatProductRow(row, imgs, getLatestRate(), getStoreSettings());
 }
 
 function getCategories({ activeOnly = false } = {}) {
@@ -315,6 +338,19 @@ function logActivity({ admin = null, action, entityType = '', entityId = '', det
   }
 }
 
+function getShowrooms({ activeOnly = false } = {}) {
+  const rows = db.prepare(`
+    SELECT * FROM showrooms
+    ${activeOnly ? 'WHERE is_active = 1' : ''}
+    ORDER BY is_primary DESC, display_order ASC, id ASC
+  `).all();
+  return rows.map(r => ({
+    ...r,
+    is_primary: !!r.is_primary,
+    is_active: !!r.is_active
+  }));
+}
+
 function getStorefrontPayload() {
   const categories = getCategories({ activeOnly: true });
   const collections = getCollections({ activeOnly: true }).map(c => c.name);
@@ -325,6 +361,8 @@ function getStorefrontPayload() {
   const menus = getNavMenus({ visibleOnly: true });
   const curatedCollections = getCuratedCollections({ visibleOnly: true });
   const pages = getCustomPages({ publishedOnly: true });
+  const showrooms = getShowrooms({ activeOnly: true });
+  const storeSettings = getStoreSettings();
 
   const waNumbers = (content.whatsapp_numbers || []).filter(w => w.is_active !== false);
   const phoneNumbers = (content.contact_numbers || []).filter(p => p.is_active !== false);
@@ -337,6 +375,7 @@ function getStorefrontPayload() {
     products,
     menus,
     pages,
+    showrooms,
     razorpay: getPublicRazorpayInfo(),
     banners: content.hero_banners || [],
     promo_banners: content.promo_banners || [],
@@ -354,7 +393,16 @@ function getStorefrontPayload() {
     footer_config: content.footer_config || {},
     appearance: content.appearance_settings || {},
     seo: content.seo_settings || {},
-    price_settings: content.product_price_settings || { disable_auto_rate_pricing: true },
+    price_settings: content.product_price_settings || { disable_auto_rate_pricing: false },
+    store_settings: {
+      store_name: storeSettings.store_name,
+      currency: storeSettings.currency || 'INR',
+      default_gst_pct: Number(storeSettings.default_gst_pct ?? 3),
+      tax_inclusive: storeSettings.tax_inclusive !== false,
+      shipping_charge: Number(storeSettings.shipping_charge ?? 0),
+      free_shipping_threshold: Number(storeSettings.free_shipping_threshold ?? 50000),
+      gstin_configured: Boolean(storeSettings.gstin && storeSettings.legal_name && storeSettings.address)
+    },
     featured_ids: content.featured_product_ids || null,
     rates: latestRate ? {
       gold_24k: latestRate.gold_24k,
@@ -370,7 +418,10 @@ function getStorefrontPayload() {
       source: latestRate.source,
       updated_at: latestRate.updated_at,
       api_enabled: !!rateConfig.api_enabled,
-      auto_sync: !!rateConfig.auto_sync
+      auto_sync: !!rateConfig.auto_sync,
+      manual_override: !!rateConfig.manual_override,
+      provider: rateConfig.provider || 'gold-api + fawazahmed0-currency-api',
+      last_sync_at: rateConfig.last_sync_at || latestRate.updated_at
     } : null
   };
 }
@@ -385,6 +436,7 @@ module.exports = {
   getCuratedCollections,
   getNavMenus,
   getCustomPages,
+  getShowrooms,
   logActivity,
   getStorefrontPayload
 };

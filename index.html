@@ -926,7 +926,43 @@ const XI='<svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 5l14 14M19 5L5 1
 const closePop=()=>{clearTimeout(toast.t);$('#toast').innerHTML=''};
 const toast=m=>{const t=$('#toast');t.innerHTML=`<div class=toast role=status><span>${m}</span><button class=xbtn type=button aria-label="Close" onclick="closePop()">${XI}</button></div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>{if(t.firstChild&&t.firstChild.className=='toast')t.innerHTML=''},4000)};
 let cart=JSON.parse(localStorage.getItem('sdj_c')||'[]'),wish=JSON.parse(localStorage.getItem('sdj_w')||'[]');const sv=()=>{localStorage.setItem('sdj_c',JSON.stringify(cart));localStorage.setItem('sdj_w',JSON.stringify(wish))};
-const inr=n=>'₹'+Number(n).toLocaleString('en-IN'),prc=p=>+p.price>0?inr(+p.price):'Enquire',esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr=n=>'₹'+Number(n).toLocaleString('en-IN'),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function rateForPurity(pu){
+  const r=S.rates||{};const p=String(pu||'').toUpperCase();
+  if(p.includes('24'))return Number(r.gold_24k)||0;
+  if(p.includes('22')||p.includes('916'))return Number(r.gold_22k)||0;
+  if(p.includes('18')||p.includes('750'))return Number(r.gold_18k)||0;
+  if(p.includes('14'))return Number(r.gold_14k)||0;
+  if(p.includes('9K')||p==='9KT')return Number(r.gold_9k)||0;
+  if(p.includes('SILVER')||p.includes('999')||p.includes('925'))return Number(r.silver_1g)||0;
+  return 0;
+}
+function computeProdPricing(p,variantName){
+  const vs=Array.isArray(p.variants)?p.variants:[];
+  const sv2=variantName?vs.find(v=>String(v.name||'').toLowerCase()===String(variantName).toLowerCase()):null;
+  const st=S.store_settings||{tax_inclusive:true,default_gst_pct:3};
+  const taxInc=st.tax_inclusive!==false;
+  const gstPct=p.gst_pct!=null?Number(p.gst_pct):Number(st.default_gst_pct??3);
+  const netWt=Number(sv2?.net_weight_grams??p.net_weight_grams??p.wt??0);
+  const pur=sv2?.purity||p.purity||'22K';
+  const rpg=rateForPurity(pur);
+  if(p.pricing_mode==='auto'&&netWt>0&&rpg>0){
+    const gv=Math.round(netWt*rpg*100)/100;
+    const wPct=Number(p.wastage_pct||0),wa=Math.round(gv*(wPct/100)*100)/100;
+    const mType=p.making_charge_type||'flat',mVal=Number(p.making_charge_value||0);
+    const mc=mType==='percent'?Math.round(gv*(mVal/100)*100)/100:mType==='per_gram'?Math.round(netWt*mVal*100)/100:Math.round(mVal*100)/100;
+    const sc=Math.round(Number(sv2?.stone_charges??p.stone_charges||0)*100)/100;
+    const disc=Math.round(Number(p.discount_amount||0)*100)/100;
+    const preTax=Math.max(0,Math.round((gv+wa+mc+sc-disc)*100)/100);
+    const gstAmt=Math.round(preTax*(gstPct/100)*100)/100;
+    const unit=taxInc?Math.round((preTax+gstAmt)*100)/100:preTax;
+    return {is_auto:true,purity:pur,net_weight_grams:netWt,rate_per_gram:rpg,gold_value:gv,wastage_amount:wa,making_charges:mc,stone_charges:sc,discount_amount:disc,pre_tax_price:preTax,gst_pct:gstPct,gst_amount:gstAmt,unit_price:unit,tax_inclusive:taxInc};
+  }
+  const fixed=Number(sv2?.price??p.price)||0;
+  return Object.assign({is_auto:false,unit_price:fixed,gst_pct:gstPct,tax_inclusive:taxInc},p.pricing_breakdown||{},{unit_price:fixed});
+}
+const liveProdPrice=p=>computeProdPricing(p).unit_price||0;
+const prc=p=>liveProdPrice(p)>0?inr(liveProdPrice(p)):'Enquire';
 const svg={s:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',u:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg>',h:'<svg viewBox="0 0 24 24"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg>',b:'<svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>',m:'<svg viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>'};
 const f$=n=>n?'₹'+Number(n).toLocaleString('en-IN'):'—';
 /* ---- gold & silver rate engine (backend-driven) ---- */
@@ -969,6 +1005,7 @@ async function liveRates(){
     const data=await res.json();
     if(data.rate){
       S.rates=Object.assign({},S.rates,data.rate);
+      (S.products||[]).forEach(pr=>{if(pr.pricing_mode==='auto'){const cp=computeProdPricing(pr);pr.price=cp.unit_price;pr.pricing_breakdown=cp}});
       paintRates(true);
     }
   }catch(e){}
@@ -1118,7 +1155,7 @@ const hs=document.querySelectorAll('.heart[data-id="'+id+'"]');
 hs.forEach(h=>{h.classList.toggle('on',on);h.setAttribute('aria-pressed',on);if(on){h.classList.remove('pop');void h.offsetWidth;h.classList.add('pop');setTimeout(()=>h.classList.remove('pop'),900)}});
 const wb=$('#wlb');if(wb)wb.innerHTML=on?'♥ Wishlisted':'♡ Wishlist';paintBadges();
 if(!on&&location.hash=='#/shop/w:'){shopL=shopL.filter(p=>p.id!=id);hs.forEach(h=>{const c=h.closest('.pc');if(!c)return;c.style.transition='opacity .35s,transform .35s';c.style.opacity=0;c.style.transform='scale(.96)';setTimeout(()=>{c.remove();const g=$('#pl');if(g&&!g.children.length)g.innerHTML='<p>No products found.</p>'},350)})}}
-function cartSummary(){const m=new Map();cart.forEach(id=>{const p=S.products.find(x=>x.id==id||String(x.db_id)==String(id));if(!p)return;const cur=m.get(p.id)||{p,qty:0,unit:+p.price>0?+p.price:0};cur.qty++;m.set(p.id,cur)});return [...m.values()]}
+function cartSummary(){const m=new Map();cart.forEach(id=>{const p=S.products.find(x=>x.id==id||String(x.db_id)==String(id));if(!p)return;const lp=liveProdPrice(p);const cur=m.get(p.id)||{p,qty:0,unit:lp>0?lp:0};cur.qty++;m.set(p.id,cur)});return [...m.values()]}
 function ac(id){const p=S.products.find(x=>x.id==id);if(p&&p.stock_qty!==undefined&&p.stock_qty<=0)return toast('Sorry, this piece is currently out of stock');const curQty=cart.filter(x=>x==id).length;if(p&&p.stock_qty!==undefined&&curQty>=p.stock_qty)return toast('Maximum available stock added');cart.push(id);sv();toast('Added to bag');paintBadges()}
 function bn(id){const p=S.products.find(x=>x.id==id);if(p&&p.stock_qty!==undefined&&p.stock_qty<=0)return toast('Sorry, this piece is currently out of stock');const curQty=cart.filter(x=>x==id).length;if(!p||p.stock_qty===undefined||curQty<p.stock_qty){cart.push(id);sv();paintBadges()}openCart()}
 function cartDelta(id,delta){if(delta>0){ac(id);openCart();return}const idx=cart.lastIndexOf(id);if(idx>=0){cart.splice(idx,1);sv();paintBadges();openCart()}}
@@ -1152,8 +1189,8 @@ if(a.startsWith('c:')){const [cn,cc]=a.slice(2).split('|');title=cn;l=l.filter(p
 shopL=l;shopS='relevant';
 return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>${esc(title)}</h1></div><section><div class=wrap><div class=tools><div class=chips>${chipsHTML(a)}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>Sort by</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o=>`<li role=option data-k=${o[0]} class="${o[0]==shopS?'on':''}" aria-selected="${o[0]==shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${l.map(p=>card(p)).join('')||'<p>No products found.</p>'}</div></div></section>`}
 const idn=p=>+String(p.id).replace(/\D/g,'')||0;
-/* value used for price sorting: strict manual catalog price (rate-based pricing disabled) */
-const pv=p=>+p.price>0?+p.price:0;
+/* value used for price sorting: respects auto-rate and manual prices */
+const pv=p=>liveProdPrice(p);
 function sortList(k){const o=p=>shopL.indexOf(p),fe=(a,b)=>(!!b.feat-!!a.feat)||o(a)-o(b);return shopL.slice().sort({featured:fe,relevant:(a,b)=>o(a)-o(b),best:fe,az:(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}),za:(a,b)=>b.name.localeCompare(a.name,undefined,{numeric:true}),pl:(a,b)=>pv(a)-pv(b)||o(a)-o(b),ph:(a,b)=>pv(b)-pv(a)||o(a)-o(b),dold:(a,b)=>idn(a)-idn(b),dnew:(a,b)=>idn(b)-idn(a)}[k])}
 function toggleSort(e){e.stopPropagation();const w=$('#sortw'),o=w.classList.toggle('open');w.querySelector('.sortb').setAttribute('aria-expanded',o)}
 function pickSort(k){shopS=k;const w=$('#sortw');w.classList.remove('open');w.querySelector('.sortb').setAttribute('aria-expanded','false');const sp=w.querySelector('.sortb span'),so=SORTS.find(x=>x[0]==k);if(sp&&so)sp.textContent='Sort by: '+so[1];w.querySelectorAll('li').forEach(li=>{const on=li.dataset.k==k;li.classList.toggle('on',on);li.setAttribute('aria-selected',on)});$('#pl').innerHTML=sortList(k).map(p=>card(p,1)).join('')||'<p>No products found.</p>';fit()}
@@ -1173,7 +1210,22 @@ if(k=='mug')return [`A classic South Indian Mugappu chain in polished gold, feat
 const t=c.includes('pendant')?'pendant chain':c.includes('bead')?'bead chain':'gold jewellery piece';
 return [`A beautifully crafted ${t} in BIS hallmarked 916 (22K) gold, finished by our artisans for a rich, lasting glow.${w} it is designed for comfortable everyday wear and special occasions alike.`,`Elegant and timeless, this 916 (22K) hallmarked gold ${t} reflects the fine craftsmanship Shree Devi Jewellers has been known for since 2003.${w} it makes a treasured gift for family celebrations and festivals.`,`Made in certified 916 (22K) gold, this ${t} combines traditional character with a smooth, polished finish.${w} it is a lasting addition to your collection – visit our store or message us on WhatsApp for current pricing.`][n]}
 const isReal=p=>!!(p.name&&!/^Product \d+$/.test(p.name)),isBlank=p=>!(isReal(p)||+p.price>0||p.desc||p.sku);
+let selVarName='';
+function pickProdVariant(v){selVarName=v;const p=curP;if(!p)return;const cp=computeProdPricing(p,v);const prEl=$('.pi .pr');if(prEl)prEl.innerHTML=(cp.unit_price>0?inr(cp.unit_price):'Enquire')+(+p.mrp>cp.unit_price&&cp.unit_price>0?` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>`:'');const bdEl=$('#p-breakup');if(bdEl)bdEl.innerHTML=renderPriceBreakup(p,cp);document.querySelectorAll('.pvar-btn').forEach(b=>b.classList.toggle('d',b.dataset.v===v))}
+function renderPriceBreakup(p,cp){
+  if(!cp||!cp.is_auto)return '';
+  const rows=[
+    ['Gold / Metal Value ('+cp.net_weight_grams+'g × '+inr(cp.rate_per_gram)+'/g)',inr(cp.gold_value)],
+    cp.wastage_amount>0?['Wastage ('+Number(p.wastage_pct||0)+'%)',inr(cp.wastage_amount)]:null,
+    cp.making_charges>0?['Making Charges',inr(cp.making_charges)]:null,
+    cp.stone_charges>0?['Stone Charges',inr(cp.stone_charges)]:null,
+    cp.discount_amount>0?['Discount','- '+inr(cp.discount_amount)]:null,
+    ['GST ('+cp.gst_pct+'% '+(cp.tax_inclusive?'incl.':'extra')+')',inr(cp.gst_amount)]
+  ].filter(Boolean);
+  return `<details style="margin:12px 0;border:1px solid #ecd9c2;border-radius:6px;padding:8px 12px;background:#fffaf3"><summary style="cursor:pointer;font-weight:600;color:var(--plum);font-size:13.5px">Live Price Breakup (${esc(cp.purity)})</summary><table class=spec style="margin-top:8px">${rows.map(r=>`<tr><td>${esc(r[0])}</td><td style="text-align:right"><b>${esc(r[1])}</b></td></tr>`).join('')}</table></details>`;
+}
 function pinfo(p){const bl=isBlank(p);const k=kind(p),m=p.meta||{},row=(a,b)=>`<tr><td>${a}</td><td>${esc(b)}</td></tr>`;let eb=esc(p.cat),chips='',spec='',extra='',acts='';
+const cp=computeProdPricing(p,selVarName);const dispPr=cp.unit_price;const vs=Array.isArray(p.variants)?p.variants:[];
 const out=p.stock_qty!==undefined&&p.stock_qty<=0;
 const wa=`<a class="btn d" target=_blank href="https://wa.me/${WA_NUM}?text=${encodeURIComponent('Hello, I am interested in '+(p.name||p.sku||p.cat))}">Enquire on WhatsApp</a>`;
 const wg=p.wt&&!bl?p.wt+' g':'',ds=p.desc||(bl?'Product description':'');
@@ -1184,7 +1236,8 @@ else if(k=='mug'){eb='Mugappu Chain';chips=['Polished Gold','Handcrafted','Tradi
 extra=`<div class=pbox><h4>About Mugappu Chain</h4><p>A classic South Indian design – a fine gold chain with a graceful centre motif and filigree beads placed on one side. Visit our store to see the full range and choose your length.</p></div><div class=pbox><h4>Care Guide</h4><ul><li>Store in a soft pouch, away from other jewellery.</li><li>Remove before bathing, swimming or heavy work.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div>`;
 acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
 else{eb='916 Gold Jewellery';chips=['916 (22K) Hallmarked','Handcrafted','Gifting & Festive'];spec=row('Category',p.cat)+row('Collection',bl?'':p.coll||p.cat)+row('Purity',p.purity)+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg)+row('Availability',out?'Out of Stock':'In Stock ('+(p.stock_qty??10)+')');extra=`<div class=pbox><h4>Why 916 Gold</h4><p>916 (22K) gold is 91.6% pure – rich in colour, BIS hallmarked for assured purity, and a trusted store of value that is treasured across generations.</p></div><div class=pbox><h4>Care Guide</h4><ul><li>Store in a soft pouch, away from other jewellery.</li><li>Remove before bathing, swimming or heavy work.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div>`;acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
-return `<div class=pi><span class=eyebrow>${eb}</span><h1>${esc(p.name)}</h1><div class=pr>${bl?'':prc(p)}${+p.mrp>+p.price&&+p.price>0?` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>`:''}</div>${chips?`<div class=pchips>${chips.map(c=>`<span>${c.replace('&','&amp;')}</span>`).join('')}</div>`:''}${ds?`<p class=pdesc>${esc(ds)}</p>`:''}<table class=spec>${spec}</table><div class=acts>${acts}</div>${p.id=='p12'?extra:''}</div>`}
+const varHtml=vs.length?`<div style="margin:10px 0"><div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">Select Variant / Size:</div><div style="display:flex;gap:8px;flex-wrap:wrap">${vs.map(v=>`<button type=button class="btn sm pvar-btn ${(selVarName===v.name)?'d':'o2'}" data-v="${esc(v.name)}" onclick="pickProdVariant('${esc(v.name)}')">${esc(v.name)}</button>`).join('')}</div></div>`:'';
+return `<div class=pi><span class=eyebrow>${eb}</span><h1>${esc(p.name)}</h1><div class=pr>${bl?'':(dispPr>0?inr(dispPr):'Enquire')}${+p.mrp>dispPr&&dispPr>0?` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>`:''}</div>${varHtml}<div id=p-breakup>${renderPriceBreakup(p,cp)}</div>${chips?`<div class=pchips>${chips.map(c=>`<span>${c.replace('&','&amp;')}</span>`).join('')}</div>`:''}${ds?`<p class=pdesc>${esc(ds)}</p>`:''}<table class=spec>${spec}</table><div class=acts>${acts}</div>${p.id=='p12'?extra:''}</div>`}
 let curP;function prod(id){const p=S.products.find(x=>x.id==id);curP=p;if(!p)return '<section><div class=wrap>Product not found.</div></section>';const rel=S.products.filter(x=>x.id!=id&&x.cat==p.cat).slice(0,4);
 return `<section><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name?' / '+esc(p.name):''}</p><div class="pd ${kind(p)=='silver'?'sv':kind(p)=='mug'?'mg':''}"><div class=gal><div class=th>${p.imgs.map((m,i)=>`<img src="${esc(m)}" class="${i?'':'on'}" onclick="sw(this)">`).join('')}</div><div class=main id=mn onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat?'<span class=tag>Bestseller</span>':''}<img id=mi src="${esc(p.imgs[0])}"><div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
 ${pinfo(p)}</div></div></section>
@@ -1233,23 +1286,37 @@ return `<section class=ab-hero><video class=abv autoplay muted loop playsinline 
 <section class=peach><div class=wrap><div class="head rev"><span class=eyebrow>Our Expertise</span><h2>Gold, Silver, Mugappu Chain &amp; More</h2></div><div class="xp rev"><div class=xp-img><img id=abi src="${AB[0].img}" alt="${AB[0].t}" style="object-position:${AB[0].pos}"><i class=bd id=abb>${AB[0].b}</i><span class=xp-n><b id=abn>01</b><i></i>04</span></div><div class=xp-body><div class=xp-tabs role=tablist>${AB.map((a,i)=>`<button role=tab class="${i?'':'on'}" onclick="abTab(${i},this)">${a.tab||a.s}</button>`).join('')}</div><div id=abt>${xpHTML(AB[0],0)}</div></div></div></div></section>
 <section class="dark ab-zl"><div class="wrap ab-zg"><div class="rev"><span class=eyebrow>Authorized Dealer</span><h2>Zilara – Silver Redefined</h2><p>${esc(zilara)}</p><a class=btn href="${abLink(AB[1])}">Explore Silver</a></div><div class="ab-zi rev"><img src="images/coll-silver.jpg" alt="Zilara sterling silver jewellery"><i class=bd>92.5</i></div></div></section>
 <section class=mv2><div class=wrap><div class="head rev"><span class=eyebrow>Our Purpose</span><h2>Guided by Tradition, Crafted with Love</h2></div><div class=mvg><article class="mvc rev"><div class=mvh><span class=mvi><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=12 cy=12 r=9></circle><circle cx=12 cy=12 r=5></circle><circle cx=12 cy=12 r=1.2></circle></svg></span></div><span class=eyebrow>Our</span><h3>Mission</h3><i class=xp-line></i><p>${esc(mission)}</p></article><article class="mvc dk rev"><div class=mvh><span class=mvi><svg viewBox="0 0 24 24" aria-hidden=true><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx=12 cy=12 r=3></circle></svg></span></div><span class=eyebrow>Our</span><h3>Vision</h3><i class=xp-line></i><p>${esc(vision)}</p></article></div></div></section>`}
+let selShowroomIdx=0;
 function contact(){
 const activePhs=getActivePhones();
 const phLinks=activePhs.length?activePhs.map(x=>{const showLbl=x.label&&x.label!==x.display;return `<a href="tel:${esc(x.dial)}" style="display:block">${esc(x.display)}${showLbl?` <small style="color:var(--mut)">(${esc(x.label)})</small>`:''}</a>`;}).join(''):`<span style="color:var(--mut)">Not listed</span>`;
 const emLinks=EM_LIST.length?EM_LIST.map(x=>`<a href="mailto:${esc(x.email)}" style="display:block">${esc(x.email)}${x.label?` <small style="color:var(--mut)">(${esc(x.label)})</small>`:''}</a>`).join(''):`<a href="mailto:${EM}">${EM}</a>`;
 const waLinks=WA_LIST.length?`<div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></i><div><small>WhatsApp</small>${WA_LIST.map(w=>`<a target=_blank rel=noopener style="display:block" href="https://wa.me/${esc(String(w.number||'').replace(/\D/g,''))}?text=${encodeURIComponent(w.default_message||'Hello Shree Devi Jewellers')}">${esc(w.label||'Chat on WhatsApp')}: ${esc(w.number)}</a>`).join('')}</div></div>`:'';
-return `<div class=pg><span class=eyebrow>Get in Touch</span><h1>Contact Us</h1></div><section class=ctp><div class="wrap ctg"><aside class=cti><span class=eyebrow>Our Store</span><h3>Visit Shree Devi Jewellers</h3><i class=xp-line></i><div class=ctl><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></i><div><small>Phone</small>${phLinks}</div></div><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><rect x=3 y=5 width=18 height=14 /><path d="m3 7 9 6 9-6"/></svg></i><div><small>Email</small>${emLinks}</div></div>${waLinks}<div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg></i><div><small>Address</small><span>${esc(AD)}</span></div></div></div></aside><div class=ctf><span class=eyebrow>Write to Us</span><h3>Send an Enquiry</h3><i class=xp-line></i><form onsubmit="enq(event)"><div class=fld><label for=cn1>Your name</label><input id=cn1 name=n placeholder="Your name" required></div><div class=fld><label for=cp1>Phone</label><input id=cp1 name=p placeholder="Phone" required></div><div class=fld><label for=cm1>Message</label><textarea id=cm1 name=m rows=4 placeholder="How can we help?" required></textarea></div><button class="btn d">Send Enquiry<svg viewBox="0 0 24 24" aria-hidden=true><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></form></div></div><div class="wrap ctmap"><iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3916.285611673296!2d76.96559097424228!3d11.017184554708367!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba858545bbe5f1b%3A0x96c51a4af424cc9!2s1076%2C%20Cross%20Cut%20Rd%2C%20Gandhipuram%2C%20Coimbatore%2C%20Tamil%20Nadu%20641012!5e0!3m2!1sen!2sin!4v1795063845720!5m2!1sen!2sin" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="Shree Devi Jewellers location"></iframe></div></section>`}
+const defEmbed='https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3916.285611673296!2d76.96559097424228!3d11.017184554708367!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba858545bbe5f1b%3A0x96c51a4af424cc9!2s1076%2C%20Cross%20Cut%20Rd%2C%20Gandhipuram%2C%20Coimbatore%2C%20Tamil%20Nadu%20641012!5e0!3m2!1sen!2sin!4v1795063845720!5m2!1sen!2sin';
+const rooms=Array.isArray(S.showrooms)&&S.showrooms.length?S.showrooms:[{name:'Shree Devi Jewellers — Gandhipuram Main Showroom',address:AD,hours:'Mon – Sun: 10:00 AM – 8:30 PM',embed_url:defEmbed,directions_url:''}];
+if(selShowroomIdx>=rooms.length)selShowroomIdx=0;
+const curRoom=rooms[selShowroomIdx]||rooms[0];
+const branchTabs=rooms.length>1?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${rooms.map((rm,idx)=>`<button type=button class="btn sm ${idx===selShowroomIdx?'d':'o2'}" onclick="selShowroomIdx=${idx};route(true)">${esc(rm.name)}</button>`).join('')}</div>`:'';
+const mapSrc=curRoom.embed_url||defEmbed;
+const dirLink=curRoom.directions_url||curRoom.maps_url;
+return `<div class=pg><span class=eyebrow>Get in Touch</span><h1>Contact Us</h1></div><section class=ctp><div class="wrap ctg"><aside class=cti><span class=eyebrow>Our Store</span><h3>Visit Shree Devi Jewellers</h3><i class=xp-line></i><div class=ctl><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></i><div><small>Phone</small>${phLinks}</div></div><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><rect x=3 y=5 width=18 height=14 /><path d="m3 7 9 6 9-6"/></svg></i><div><small>Email</small>${emLinks}</div></div>${waLinks}<div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg></i><div><small>${esc(curRoom.name||'Address')}</small><span>${esc(curRoom.address||AD)}</span>${curRoom.hours?`<div style="font-size:12.5px;color:var(--mut);margin-top:3px">${esc(curRoom.hours)}</div>`:''}${dirLink?`<a href="${esc(dirLink)}" target=_blank rel=noopener style="display:inline-block;margin-top:4px;font-size:13px;font-weight:600;color:var(--plum)">Get Directions &rarr;</a>`:''}</div></div></div></aside><div class=ctf><span class=eyebrow>Write to Us</span><h3>Send an Enquiry</h3><i class=xp-line></i><form onsubmit="enq(event)"><div class=fld><label for=cn1>Your name</label><input id=cn1 name=n placeholder="Your name" required></div><div class=fld><label for=cp1>Phone</label><input id=cp1 name=p placeholder="Phone" required></div><div class=fld><label for=ce1>Email (optional)</label><input id=ce1 name=e type=email placeholder="Email for reply"></div><div class=fld><label for=cm1>Message</label><textarea id=cm1 name=m rows=4 placeholder="How can we help?" required></textarea></div><div id=enq-msg style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:6px;font-size:13.5px"></div><button class="btn d">Send Enquiry<svg viewBox="0 0 24 24" aria-hidden=true><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></form></div></div><div class="wrap ctmap">${branchTabs}<iframe src="${esc(mapSrc)}" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="${esc(curRoom.name||'Shree Devi Jewellers location')}"></iframe></div></section>`}
 async function enq(e){
   e.preventDefault();
-  const f=e.target,btn=f.querySelector('button');
+  const f=e.target,btn=f.querySelector('button'),msgBox=$('#enq-msg');
   btn.disabled=true;
+  if(msgBox){msgBox.style.display='none'}
   try{
-    const res=await fetch('/api/enquiries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.n.value,phone:f.p.value,message:f.m.value})});
+    const res=await fetch('/api/enquiries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.n.value,phone:f.p.value,email:f.e?f.e.value:'',message:f.m.value})});
     const d=await res.json();
     if(!res.ok)throw new Error(d.error||'Failed to send enquiry');
     f.reset();
-    toast(d.message||'Thank you! We will contact you soon.');
-  }catch(err){toast(err.message)}finally{btn.disabled=false}
+    const okTxt=d.message||'Thank you! We will contact you soon.';
+    if(msgBox){msgBox.style.display='block';msgBox.style.background='#eef8f0';msgBox.style.color='#1d6f42';msgBox.textContent=okTxt}
+    toast(okTxt);
+  }catch(err){
+    if(msgBox){msgBox.style.display='block';msgBox.style.background='#fff0f0';msgBox.style.color='#a61d14';msgBox.textContent=err.message}
+    toast(err.message);
+  }finally{btn.disabled=false}
 }
 /* ---- customer auth & account (backend-backed) ---- */
 let cu=null,cuOrders=[],lastOrder=null,lgTab='in';
@@ -1265,36 +1332,36 @@ async function hydrateCustomer(){
     }else cuOrders=[];
   }catch(e){}
 }
-function clientLogin(){if(cu){location.hash='#/account';return''}const reg=lgTab=='up';
-return `<section><div class=wrap><form class=lg id=clf novalidate onsubmit="event.preventDefault();clSubmit(this)"><img src="images/logo.png" alt=""><h3>${reg?'Create Account':'Welcome Back'}</h3><div style="display:flex;gap:6px"><button type=button class="btn ${reg?'o2':'d'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='in';route()">Login</button><button type=button class="btn ${reg?'d':'o2'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='up';route()">Sign Up</button></div>${reg?'<input name=n placeholder="Full name" autocomplete=name>':''}<input name=u placeholder="${reg?'Mobile number (10 digits)':'Mobile number or email'}" autocomplete="${reg?'tel':'username'}" inputmode="${reg?'tel':'text'}">${reg?'<input name=e type=email placeholder="Email (optional)" autocomplete=email><input name=a placeholder="City / Address (optional)">':''}<input type=password name=p placeholder="Password${reg?' (min 6 characters)':''}" autocomplete="${reg?'new-password':'current-password'}"><label style="display:flex;align-items:center;gap:8px;font-size:13px;text-align:left;cursor:pointer"><input type=checkbox style="width:auto;min-height:0;margin:0" onchange="this.form.p.type=this.checked?'text':'password'"> Show password</label><button class="btn d">${reg?'Create Account':'Login'}</button><a href="#/" style="font-size:13px">← Back to website</a></form></div></section>`}
-async function clSubmit(f){
-  const v=n=>f[n]?f[n].value.trim():'';
-  const btn=f.querySelector('button[type=submit],button.d:not([type=button])')||f.querySelectorAll('button')[2];
-  if(btn)btn.disabled=true;
+function clientLogin(){if(cu){location.hash='#/account';return''}
+if(lgTab==='forgot'||lgTab==='reset'){
+  const isReset=lgTab==='reset';
+  return `<section><div class=wrap><form class=lg id=clf onsubmit="event.preventDefault();clResetSubmit(this)"><img src="images/logo.png" alt=""><h3>${isReset?'Set New Password':'Forgot Password'}</h3><p style="font-size:13px;color:var(--mut)">${isReset?'Enter the reset code emailed to you and your new password.':'Enter your registered email or mobile number to receive a password reset token.'}</p>${isReset?`<input name=token placeholder="Reset Token *" required><input type=password name=password placeholder="New Password (min 6 chars) *" required>`:`<input name=identifier placeholder="Registered email or mobile number *" required>`}<button class="btn d">${isReset?'Reset Password':'Send Reset Code'}</button><div style="display:flex;justify-content:space-between;font-size:13px"><button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab='${isReset?'forgot':'reset'}';route()">${isReset?'Request new code':'Have a reset token?'}</button><button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab='in';route()">Back to Login</button></div></form></div></section>`;
+}
+const reg=lgTab=='up';
+return `<section><div class=wrap><form class=lg id=clf novalidate onsubmit="event.preventDefault();clSubmit(this)"><img src="images/logo.png" alt=""><h3>${reg?'Create Account':'Welcome Back'}</h3><div style="display:flex;gap:6px"><button type=button class="btn ${reg?'o2':'d'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='in';route()">Login</button><button type=button class="btn ${reg?'d':'o2'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='up';route()">Sign Up</button></div>${reg?'<input name=n placeholder="Full name" autocomplete=name>':''}<input name=u placeholder="${reg?'Mobile number (10 digits)':'Mobile number or email'}" autocomplete="${reg?'tel':'username'}" inputmode="${reg?'tel':'text'}">${reg?'<input name=e type=email placeholder="Email (optional)" autocomplete=email><input name=a placeholder="City / Address (optional)">':''}<input type=password name=p placeholder="Password${reg?' (min 6 characters)':''}" autocomplete="${reg?'new-password':'current-password'}"><div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type=checkbox style="width:auto;min-height:0;margin:0" onchange="this.form.p.type=this.checked?'text':'password'"> Show</label>${!reg?'<button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab=\'forgot\';route()">Forgot Password?</button>':''}</div><button class="btn d">${reg?'Create Account':'Login'}</button><a href="#/" style="font-size:13px">← Back to website</a></form></div></section>`}
+async function clResetSubmit(f){
+  const btn=f.querySelector('button.d');if(btn)btn.disabled=true;
   try{
-    if(lgTab=='up'){
-      const res=await fetch('/api/customer/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:v('n'),phone:v('u'),email:v('e'),address:v('a'),password:f.p.value})});
-      const d=await res.json();
-      if(!res.ok)throw new Error(d.error||'Registration failed');
-      cu=d.customer;
-      toast('Welcome, '+esc(cu.name.split(' ')[0])+'!');
-      location.hash='#/account';
-      await hydrateCustomer();
-      route();
-      return;
+    if(lgTab==='forgot'){
+      const res=await fetch('/api/customer/forgot-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier:f.identifier.value.trim()})});
+      const d=await res.json();if(!res.ok)throw new Error(d.error||'Request failed');
+      toast(d.message||'Reset instructions sent');lgTab='reset';route();return;
     }
-    const res=await fetch('/api/customer/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier:v('u'),password:f.p.value})});
-    const d=await res.json();
-    if(!res.ok)throw new Error(d.error||'Login failed');
-    cu=d.customer;
-    toast('Welcome back, '+esc(cu.name.split(' ')[0])+'!');
-    await hydrateCustomer();
-    location.hash='#/account';
-    route();
+    const res=await fetch('/api/customer/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:f.token.value.trim(),password:f.password.value})});
+    const d=await res.json();if(!res.ok)throw new Error(d.error||'Reset failed');
+    toast(d.message||'Password reset! Please login.');lgTab='in';route();
   }catch(err){toast(err.message)}finally{if(btn)btn.disabled=false}
 }
+async function clSaveProfile(e){
+  e.preventDefault();const f=e.target;
+  try{
+    const res=await fetch('/api/customer/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name.value.trim(),email:f.email.value.trim(),address:f.address.value.trim()})});
+    const d=await res.json();if(!res.ok)throw new Error(d.error||'Update failed');
+    cu=d.customer;toast('Profile updated');route(true);
+  }catch(err){toast(err.message)}
+}
 function clientAccount(){if(!cu){location.hash='#/login';return''}
-return `<section><div class=wrap><div class=lg style="max-width:720px;text-align:left"><h3 style="text-align:center">My Account</h3><p><b>${esc(cu.name)}</b></p><p>Mobile: ${esc(cu.phone)}</p>${cu.email?`<p>Email: ${esc(cu.email)}</p>`:''}${cu.address?`<p>Address: ${esc(cu.address)}</p>`:''}<div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><a class="btn d" href="#/shop/w:">My Wishlist (${wish.length})</a><a class="btn o2" href="#/shop/">Continue Shopping</a><button class="btn o2" type=button onclick="clLogout()">Logout</button></div><h4 style="color:var(--plum);margin-top:16px">My Orders (${cuOrders.length})</h4>${cuOrders.length?cuOrders.map(o=>`<div style="border:1px solid #ecd9c2;padding:12px;margin-top:8px;background:#fffaf3"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>${esc(o.order_number)}</b><span>${esc(o.order_status)} · Payment: ${esc(o.payment_status)} · ${inr(o.total_amount)}</span></div>${o.razorpay_payment_id?`<div style="font-size:12px;color:var(--mut);margin-top:2px">Txn ID: ${esc(o.razorpay_payment_id)}</div>`:''}<div style="font-size:13px;color:var(--mut);margin-top:4px">${(o.items||[]).map(i=>`${esc(i.product_name)} × ${i.quantity}`).join(', ')}</div></div>`).join(''):'<p style="font-size:14px;color:var(--mut)">No orders placed yet.</p>'}</div></div></section>`}
+return `<section><div class=wrap><div class=lg style="max-width:740px;text-align:left"><h3 style="text-align:center">My Account</h3><p><b>${esc(cu.name)}</b> · Mobile: ${esc(cu.phone)}</p><form onsubmit="clSaveProfile(event)" style="display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #ecd9c2;background:#fffaf3"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px"><input name=name value="${esc(cu.name)}" placeholder="Full Name" required><input name=email type=email value="${esc(cu.email||'')}" placeholder="Email Address"></div><input name=address value="${esc(cu.address||'')}" placeholder="Delivery Address"><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn sm d" type=submit>Update Profile</button><a class="btn sm o2" href="#/shop/w:">Wishlist (${wish.length})</a><a class="btn sm o2" href="#/shop/">Continue Shopping</a><button class="btn sm o2" type=button onclick="clLogout()">Logout</button></div></form><h4 style="color:var(--plum);margin-top:16px">My Orders (${cuOrders.length})</h4>${cuOrders.length?cuOrders.map(o=>`<div style="border:1px solid #ecd9c2;padding:12px;margin-top:8px;background:#fffaf3"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>${esc(o.order_number)}${o.invoice_number?` <small style="color:var(--mut)">(${esc(o.invoice_number)})</small>`:''}</b><span>${esc(o.order_status)} · Payment: ${esc(o.payment_status)} · <b>${inr(o.total_amount)}</b></span></div>${o.courier_name||o.tracking_id?`<div style="font-size:12px;color:var(--plum);margin-top:3px">Courier: ${esc(o.courier_name||'-')} · Tracking: ${esc(o.tracking_id||'-')}${o.tracking_url?` (<a href="${esc(o.tracking_url)}" target=_blank rel=noopener>Track</a>)`:''}</div>`:''}${o.razorpay_payment_id?`<div style="font-size:12px;color:var(--mut);margin-top:2px">Txn ID: ${esc(o.razorpay_payment_id)}</div>`:''}<div style="font-size:13px;color:var(--mut);margin-top:4px">${(o.items||[]).map(i=>`${esc(i.product_name)} × ${i.quantity}`).join(', ')}</div><div style="margin-top:8px"><a class="btn sm o2" href="/api/customer/orders/${o.id}/invoice.pdf" target=_blank rel=noopener>Download Invoice PDF</a></div></div>`).join(''):'<p style="font-size:14px;color:var(--mut)">No orders placed yet.</p>'}</div></div></section>`}
 async function clLogout(){try{await fetch('/api/customer/logout',{method:'POST'})}catch(e){}cu=null;cuOrders=[];toast('Logged out');lgTab='in';location.hash='#/';route()}
 /* ---- curated collections views ---- */
 let colSearchQ='';
@@ -1339,23 +1406,51 @@ function loadRazorpayScript(){
     document.head.appendChild(sc);
   });
 }
+let chkCoupon={code:'',preview:null};
+function checkoutCalc(){
+  const rows=cartSummary();
+  const sub=rows.reduce((a,r)=>a+r.unit*r.qty,0);
+  if(chkCoupon.preview&&chkCoupon.preview.coupon_code===chkCoupon.code){
+    return Object.assign({rows},chkCoupon.preview);
+  }
+  const st=S.store_settings||{tax_inclusive:true,default_gst_pct:3,shipping_charge:0,free_shipping_threshold:50000};
+  const taxInc=st.tax_inclusive!==false;const gstPct=Number(st.default_gst_pct??3);
+  const ship=sub>0&&(Number(st.free_shipping_threshold)<=0||sub<Number(st.free_shipping_threshold))?Number(st.shipping_charge||0):0;
+  const gst=taxInc?Math.round(sub*gstPct/(100+gstPct)*100)/100:Math.round(sub*(gstPct/100)*100)/100;
+  const total=taxInc?Math.round((sub+ship)*100)/100:Math.round((sub+gst+ship)*100)/100;
+  return {rows,subtotal:sub,discount_amount:0,coupon_code:'',shipping_amount:ship,gst_amount:gst,gst_pct:gstPct,tax_inclusive:taxInc,total_amount:total};
+}
+async function applyCheckoutCoupon(){
+  const inp=$('#chk-cp-inp');if(!inp)return;const code=inp.value.trim().toUpperCase();
+  if(!code){chkCoupon={code:'',preview:null};route(true);return}
+  const rows=cartSummary();if(!rows.length)return toast('Bag is empty');
+  try{
+    const res=await fetch('/api/coupons/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,items:rows.map(r=>({product_id:r.p.id,quantity:r.qty}))})});
+    const d=await res.json();if(!res.ok)throw new Error(d.error||'Invalid coupon');
+    chkCoupon={code:d.coupon_code,preview:d};
+    toast('Coupon '+d.coupon_code+' applied! Saved '+inr(d.discount_amount));
+    route(true);
+  }catch(err){chkCoupon={code:'',preview:null};toast(err.message);route(true)}
+}
+function clearCheckoutCoupon(){chkCoupon={code:'',preview:null};toast('Coupon removed');route(true)}
 function updatePayBtn(){
   const sel=$('#pay-meth'),btn=$('#chk-btn');
   if(!sel||!btn)return;
-  const rows=cartSummary(),total=rows.reduce((a,r)=>a+r.unit*r.qty,0);
-  btn.textContent=sel.value==='Razorpay Online'?`Pay Online (${inr(total)})`:`Place Order (${inr(total)})`;
+  const tot=checkoutCalc().total_amount;
+  btn.textContent=sel.value==='Razorpay Online'?`Pay Online (${inr(tot)})`:`Place Order (${inr(tot)})`;
 }
 function checkout(){
   if(lastOrder){
     const o=lastOrder;
-    return `<div class=pg><span class=eyebrow>Order Confirmed</span><h1>Thank You, ${esc(o.customer_name)}</h1></div><section><div class=wrap><div class=lg style="max-width:640px;text-align:left"><h3 style="text-align:center;color:var(--plum)">Order #${esc(o.order_number)}</h3><p style="text-align:center;color:var(--mut)">Your order has been received and saved in our system.</p><p><b>Order Status:</b> ${esc(o.order_status)} &nbsp;|&nbsp; <b>Payment:</b> ${esc(o.payment_method)} (${esc(o.payment_status||'Pending')})</p>${o.razorpay_payment_id?`<p><b>Transaction ID:</b> <code>${esc(o.razorpay_payment_id)}</code></p>`:''}<p><b>Delivery / Pickup Address:</b> ${esc(o.shipping_address)}</p><table class=spec>${(o.items||[]).map(i=>`<tr><td>${esc(i.product_name)} × ${i.quantity}</td><td style="text-align:right"><b>${inr(i.line_total)}</b></td></tr>`).join('')}<tr><td><b>Total Amount</b></td><td style="text-align:right"><b style="color:var(--wine)">${inr(o.total_amount)}</b></td></tr></table><div class=acts style="justify-content:center"><a class="btn d" href="#/shop/">Continue Shopping</a><button type=button class=btn onclick="lastOrder=null;location.hash='#/'">Back to Home</button></div></div></div></section>`;
+    return `<div class=pg><span class=eyebrow>Order Confirmed</span><h1>Thank You, ${esc(o.customer_name)}</h1></div><section><div class=wrap><div class=lg style="max-width:640px;text-align:left"><h3 style="text-align:center;color:var(--plum)">Order #${esc(o.order_number)}</h3><p style="text-align:center;color:var(--mut)">${o.invoice_number?`Invoice: <b>${esc(o.invoice_number)}</b> · `:''}Your order has been received and saved in our system.</p><p><b>Order Status:</b> ${esc(o.order_status)} &nbsp;|&nbsp; <b>Payment:</b> ${esc(o.payment_method)} (${esc(o.payment_status||'Pending')})</p>${o.razorpay_payment_id?`<p><b>Transaction ID:</b> <code>${esc(o.razorpay_payment_id)}</code></p>`:''}<p><b>Delivery / Pickup Address:</b> ${esc(o.shipping_address)}</p><table class=spec>${(o.items||[]).map(i=>`<tr><td>${esc(i.product_name)} × ${i.quantity}</td><td style="text-align:right"><b>${inr(i.line_total)}</b></td></tr>`).join('')}${o.discount_amount>0?`<tr><td>Coupon Discount (${esc(o.coupon_code)})</td><td style="text-align:right;color:#1d6f42"><b>- ${inr(o.discount_amount)}</b></td></tr>`:''}<tr><td>Insured Shipping</td><td style="text-align:right">${o.shipping_amount>0?inr(o.shipping_amount):'FREE'}</td></tr>${o.gst_amount>0?`<tr><td>GST (${Number(o.gst_pct||3)}%)</td><td style="text-align:right">${inr(o.gst_amount)}</td></tr>`:''}<tr><td><b>Total Amount</b></td><td style="text-align:right"><b style="color:var(--wine)">${inr(o.total_amount)}</b></td></tr></table><div class=acts style="justify-content:center">${cu?`<a class="btn o2" href="/api/customer/orders/${o.id}/invoice.pdf" target=_blank rel=noopener>Download Invoice PDF</a>`:''}<a class="btn d" href="#/shop/">Continue Shopping</a><button type=button class=btn onclick="lastOrder=null;location.hash='#/'">Back to Home</button></div></div></div></section>`;
   }
-  const rows=cartSummary();
+  const calc=checkoutCalc();
+  const rows=calc.rows;
   if(!rows.length)return `<div class=pg><span class=eyebrow>Checkout</span><h1>Your Bag is Empty</h1></div><section><div class=wrap style="text-align:center"><p style="margin-bottom:18px">Add jewellery pieces to your bag before checking out.</p><a class="btn d" href="#/shop/">Explore Collections</a></div></section>`;
-  const total=rows.reduce((a,r)=>a+r.unit*r.qty,0);
+  const total=calc.total_amount;
   const rzp=S.razorpay||{};
   const canOnline=total>0;
-  return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>Complete Your Order</h1></div><section><div class=wrap><div class=ct><div class=box><h3 style="color:var(--plum);margin-bottom:14px">Customer &amp; Delivery Details</h3><form onsubmit="submitCheckout(event)"><input name=customer_name placeholder="Full Name *" value="${esc(cu?.name||'')}" required><input name=customer_phone placeholder="10-Digit Mobile Number *" value="${esc(cu?.phone||'')}" required><input name=customer_email type=email placeholder="Email Address (for payment receipt)" value="${esc(cu?.email||'')}"><textarea name=shipping_address rows=3 placeholder="Full Delivery Address or Showroom Pickup Note *" required>${esc(cu?.address||'')}</textarea><label style="font-size:13px;color:var(--mut);margin-top:4px;display:block">Payment Method</label><select name=payment_method id=pay-meth onchange="updatePayBtn()">${canOnline?`<option value="Razorpay Online">Online Payment — UPI, Google Pay, PhonePe, Cards, Net Banking${rzp.mode==='test'?' (Test Mode)':''}</option>`:''}<option value="Cash on Delivery">Cash on Delivery (Optional)</option><option value="Showroom Pickup / Pay at Store">Showroom Pickup / Pay at Store</option></select>${canOnline&&!rzp.enabled?`<p style="font-size:12px;color:#8a4f00;background:#fff8eb;padding:8px 10px;border:1px solid #ecd5a2">Online payment gateway is currently awaiting Razorpay Test keys in server configuration. Cash on Delivery &amp; Showroom Pickup remain active.</p>`:''}<textarea name=notes rows=2 placeholder="Special instructions (ring size, chain length, gift wrap)..."></textarea><button class="btn d" type=submit id=chk-btn>${canOnline?`Pay Online (${inr(total)})`:`Place Order (${inr(total)})`}</button></form></div><div class=box><h3 style="color:var(--plum);margin-bottom:14px">Order Summary</h3><table class=spec>${rows.map(r=>`<tr><td>${esc(r.p.name)} × ${r.qty}</td><td style="text-align:right"><b>${r.unit?inr(r.unit*r.qty):'Enquire'}</b></td></tr>`).join('')}<tr><td><b>Estimated Total</b></td><td style="text-align:right"><b style="color:var(--wine);font-size:20px">${inr(total)}</b></td></tr></table><p style="font-size:13px;color:var(--mut)">Online orders are verified securely via Razorpay before confirmation. Items showing "Enquire" carry showroom pricing confirmed prior to dispatch.</p></div></div></div></section>`;
+  return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>Complete Your Order</h1></div><section><div class=wrap><div class=ct><div class=box><h3 style="color:var(--plum);margin-bottom:14px">Customer &amp; Delivery Details</h3><form onsubmit="submitCheckout(event)"><input name=customer_name placeholder="Full Name *" value="${esc(cu?.name||'')}" required><input name=customer_phone placeholder="10-Digit Mobile Number *" value="${esc(cu?.phone||'')}" required><input name=customer_email type=email placeholder="Email Address (for invoice & receipt)" value="${esc(cu?.email||'')}"><textarea name=shipping_address rows=3 placeholder="Full Delivery Address or Showroom Pickup Note *" required>${esc(cu?.address||'')}</textarea><label style="font-size:13px;color:var(--mut);margin-top:4px;display:block">Payment Method</label><select name=payment_method id=pay-meth onchange="updatePayBtn()">${canOnline?`<option value="Razorpay Online">Online Payment — UPI, Google Pay, PhonePe, Cards, Net Banking${rzp.mode==='test'?' (Test Mode)':''}</option>`:''}<option value="Cash on Delivery">Cash on Delivery (Optional)</option><option value="Showroom Pickup / Pay at Store">Showroom Pickup / Pay at Store</option></select>${canOnline&&!rzp.enabled?`<p style="font-size:12px;color:#8a4f00;background:#fff8eb;padding:8px 10px;border:1px solid #ecd5a2">Online payment gateway is currently awaiting Razorpay Test keys in server configuration. Cash on Delivery &amp; Showroom Pickup remain active.</p>`:''}<textarea name=notes rows=2 placeholder="Special instructions (ring size, chain length, gift wrap)..."></textarea><button class="btn d" type=submit id=chk-btn>${canOnline?`Pay Online (${inr(total)})`:`Place Order (${inr(total)})`}</button></form></div><div class=box><h3 style="color:var(--plum);margin-bottom:14px">Order Summary</h3><div style="display:flex;gap:8px;margin-bottom:12px"><input id=chk-cp-inp type=text placeholder="Promo / Coupon code" value="${esc(chkCoupon.code)}" style="flex:1;text-transform:uppercase">${chkCoupon.code?`<button type=button class="btn sm o2" onclick="clearCheckoutCoupon()">Remove</button>`:`<button type=button class="btn sm d" onclick="applyCheckoutCoupon()">Apply</button>`}</div><table class=spec>${rows.map(r=>`<tr><td>${esc(r.p.name)} × ${r.qty}</td><td style="text-align:right"><b>${r.unit?inr(r.unit*r.qty):'Enquire'}</b></td></tr>`).join('')}<tr><td>Subtotal</td><td style="text-align:right">${inr(calc.subtotal)}</td></tr>${calc.discount_amount>0?`<tr><td>Coupon Discount (${esc(calc.coupon_code)})</td><td style="text-align:right;color:#1d6f42"><b>- ${inr(calc.discount_amount)}</b></td></tr>`:''}<tr><td>Insured Shipping</td><td style="text-align:right">${calc.shipping_amount>0?inr(calc.shipping_amount):'FREE'}</td></tr>${calc.gst_amount>0?`<tr><td>GST (${calc.gst_pct}% ${calc.tax_inclusive?'incl.':'added'})</td><td style="text-align:right">${inr(calc.gst_amount)}</td></tr>`:''}<tr><td><b>Grand Total</b></td><td style="text-align:right"><b style="color:var(--wine);font-size:20px">${inr(total)}</b></td></tr></table><p style="font-size:13px;color:var(--mut)">Online orders are verified securely via Razorpay before confirmation. Items showing "Enquire" carry showroom pricing confirmed prior to dispatch.</p></div></div></div></section>`;
 }
 async function submitCheckout(e){
   e.preventDefault();
@@ -1368,6 +1463,7 @@ async function submitCheckout(e){
     customer_email:f.customer_email.value.trim(),
     shipping_address:f.shipping_address.value.trim(),
     payment_method:payMethod,
+    coupon_code:chkCoupon.code||'',
     notes:f.notes.value.trim(),
     items:rows.map(r=>({product_id:r.p.id,quantity:r.qty}))
   };
@@ -1395,7 +1491,7 @@ async function submitCheckout(e){
             const vData=await vRes.json();
             if(!vRes.ok)throw new Error(vData.error||'Payment verification failed');
             lastOrder=vData.order;
-            cart=[];sv();paintBadges();
+            cart=[];chkCoupon={code:'',preview:null};sv();paintBadges();
             toast('Payment verified! Order '+vData.order.order_number+' confirmed.');
             await syncStorefront(false);
             await hydrateCustomer();
@@ -1429,7 +1525,7 @@ async function submitCheckout(e){
     const d=await res.json();
     if(!res.ok)throw new Error(d.error||'Could not place order');
     lastOrder=d.order;
-    cart=[];sv();paintBadges();
+    cart=[];chkCoupon={code:'',preview:null};sv();paintBadges();
     toast('Order placed! Reference: '+d.order.order_number);
     await syncStorefront(false);
     await hydrateCustomer();
@@ -1486,7 +1582,7 @@ function applySeo(r,a){
 /* router */
 let tm;function route(keep){lc();const h=location.hash.slice(2).split('/'),r=h[0],a=h.slice(1).join('/');if(r=='admin'){location.replace('/admin');return}const y=scrollY;clearInterval(tm);clearTimeout(pt);
 if(r!='checkout'&&lastOrder)lastOrder=null;
-const pg=header()+({'':home,shop:()=>shop(a),collections:collectionsPage,collection:()=>collectionView(a),p:()=>prod(a),page:()=>customPage(a),about,contact,login:clientLogin,account:clientAccount,checkout}[r]||home)()+footer();$('#app').innerHTML=pg;applySeo(r,a);keep?scrollTo(0,y):scrollTo(0,0);
+const pg=header()+({'':home,shop:()=>shop(a),collections:collectionsPage,collection:()=>collectionView(a),p:()=>{selVarName='';return prod(a)},page:()=>customPage(a),about,contact,login:clientLogin,'reset-password':()=>{lgTab='reset';return clientLogin()},account:clientAccount,checkout}[r]||home)()+footer();$('#app').innerHTML=pg;applySeo(r,a);keep?scrollTo(0,y):scrollTo(0,0);
 const wa=$('#wa');if(wa)wa.style.display='';const bt=$('#btt');if(bt)bt.style.display='';typeSearch();paintRates(false);if(r=='about'){initAbout();aboutVideo()}onScr();fit();document.fonts&&document.fonts.ready.then(fit);
 const io=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&e.target.classList.add('in')),{threshold:.12});document.querySelectorAll('.rev').forEach(e=>io.observe(e));
 const vo=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?e.target.play().catch(()=>{}):e.target.pause()),{threshold:.4});document.querySelectorAll('.vc video').forEach(v=>vo.observe(v));

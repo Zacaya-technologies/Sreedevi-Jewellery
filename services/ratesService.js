@@ -3,21 +3,22 @@ const { db } = require('../db/database');
 const OZ_TO_GRAM = 31.1034768;
 
 function getRateApiConfig() {
+  const defaults = {
+    api_enabled: true,
+    auto_sync: true,
+    manual_override: false,
+    provider: 'gold-api + fawazahmed0-currency-api',
+    gold_uplift_pct: 15.3,
+    silver_uplift_pct: 18.6,
+    last_api_error: '',
+    last_sync_at: ''
+  };
   const row = db.prepare("SELECT value_json FROM website_content WHERE key = 'rate_api_config'").get();
-  if (!row) {
-    return {
-      api_enabled: true,
-      auto_sync: true,
-      provider: 'gold-api + fawazahmed0-currency-api',
-      gold_uplift_pct: 15.3,
-      silver_uplift_pct: 18.6,
-      last_api_error: ''
-    };
-  }
+  if (!row) return defaults;
   try {
-    return JSON.parse(row.value_json);
+    return { ...defaults, ...JSON.parse(row.value_json) };
   } catch {
-    return { api_enabled: true, auto_sync: true, gold_uplift_pct: 15.3, silver_uplift_pct: 18.6 };
+    return defaults;
   }
 }
 
@@ -55,10 +56,18 @@ function median(arr) {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync') {
+async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
   const cfg = getRateApiConfig();
   if (!cfg.api_enabled) {
-    return { ok: false, error: 'Automatic rate API integration is disabled in settings.' };
+    return { ok: false, skipped: true, error: 'Automatic rate API integration is disabled in settings.' };
+  }
+  if (cfg.manual_override && !options.force) {
+    return {
+      ok: false,
+      skipped: true,
+      manual_override: true,
+      error: 'Manual rate override is currently active. Disable manual override to resume automatic API sync.'
+    };
   }
 
   const sources = [
@@ -134,7 +143,12 @@ async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync') {
     triggeredBy
   );
 
-  saveRateApiConfig({ ...cfg, last_api_error: '', last_sync_at: new Date().toISOString() });
+  saveRateApiConfig({
+    ...cfg,
+    manual_override: false,
+    last_api_error: '',
+    last_sync_at: new Date().toISOString()
+  });
   const rate = db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
   return { ok: true, rate };
 }

@@ -33,6 +33,13 @@
     pages: [],
     editingPage: null,
     selectedProducts: new Set(),
+    selectedOrders: new Set(),
+    coupons: [],
+    showrooms: [],
+    reports: null,
+    reportFilters: { from: '', to: '', group_by: 'daily', subtab: 'sales' },
+    settings: { store_settings: {}, email_settings: {} },
+    emailLogs: [],
     loading: false
   };
 
@@ -203,7 +210,11 @@
     pages: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
     appearance: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18c-1.5 0-2-1-2-2 0-1.2 1-2 2-2h2a3 3 0 0 0 0-6h-2"/></svg>',
     seo: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6M11 8v6"/></svg>',
-    backup: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+    backup: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    coupons: '<svg viewBox="0 0 24 24"><path d="M20 12V7H4v5a2 2 0 1 1 0 4v5h16v-5a2 2 0 1 1 0-4z"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+    showrooms: '<svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-10a6 6 0 1 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
+    reports: '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>',
+    settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
   };
 
   // ---- Data Loaders ----
@@ -302,6 +313,23 @@
       } else if (tab === 'backup') {
         const res = await api('/api/admin/activity-logs?limit=25');
         state.activityLogs = res.logs;
+      } else if (tab === 'coupons') {
+        const [cpRes, cRes] = await Promise.all([api('/api/admin/coupons'), api('/api/admin/categories')]);
+        state.coupons = cpRes.coupons;
+        state.categories = cRes.categories;
+      } else if (tab === 'showrooms') {
+        const res = await api('/api/admin/showrooms');
+        state.showrooms = res.showrooms;
+      } else if (tab === 'reports') {
+        const q = new URLSearchParams();
+        if (state.reportFilters.from) q.set('from', state.reportFilters.from);
+        if (state.reportFilters.to) q.set('to', state.reportFilters.to);
+        if (state.reportFilters.group_by) q.set('group_by', state.reportFilters.group_by);
+        state.reports = await api('/api/admin/reports?' + q.toString());
+      } else if (tab === 'settings') {
+        const [sRes, lRes] = await Promise.all([api('/api/admin/settings'), api('/api/admin/email-logs')]);
+        state.settings = sRes;
+        state.emailLogs = lRes.logs || [];
       } else if (tab === 'security') {
         const reqs = [api('/api/admin/activity-logs?limit=80')];
         if (state.admin.role === 'super_admin') reqs.push(api('/api/admin/users'));
@@ -603,13 +631,17 @@
   // ---- Products Section ----
   function openProductModal(product) {
     const p = product || {
-      name: '', sku: '', description: '', category_id: state.categories[0]?.id || '',
+      name: '', sku: '', barcode: '', description: '', category_id: state.categories[0]?.id || '',
       collection_name: state.collections[0]?.name || '', price: 0, mrp: 0,
-      weight_grams: '', purity: '916 (22K) BIS Hallmarked', stock_qty: 10,
+      weight_grams: '', net_weight_grams: '', purity: '916 (22K) BIS Hallmarked',
+      pricing_mode: 'manual', making_charge_type: 'flat', making_charge_value: 0,
+      wastage_pct: 0, stone_charges: 0, discount_amount: 0, gst_pct: 3,
+      low_stock_threshold: 2, variants: [], stock_qty: 10,
       is_featured: false, is_published: true, imgs: ['images/product-pending.jpg'], featured_image: 'images/product-pending.jpg'
     };
     let imgs = (p.imgs || []).slice();
     let featured = p.featured_image || imgs[0] || '';
+    const variantsStr = (p.variants || []).map(v => `${v.name}:${v.net_weight_grams ?? ''}:${v.price ?? ''}`).join(', ');
 
     openModal(product ? `Edit Product: ${p.name}` : 'Add New Jewellery Product', `
       <form id="prod-form" class="form-grid">
@@ -620,6 +652,10 @@
         <div class="field">
           <label>SKU</label>
           <input name="sku" type="text" value="${esc(p.sku)}" placeholder="e.g. GPSMCH004">
+        </div>
+        <div class="field">
+          <label>Barcode / HUID</label>
+          <input name="barcode" type="text" value="${esc(p.barcode || '')}" placeholder="Optional barcode">
         </div>
         <div class="field">
           <label>Category *</label>
@@ -640,20 +676,67 @@
           <input name="purity" type="text" value="${esc(p.purity)}" placeholder="916 (22K) BIS Hallmarked">
         </div>
         <div class="field">
-          <label>Selling Price (₹)</label>
-          <input name="price" type="number" min="0" step="1" value="${Number(p.price || 0)}">
+          <label>Pricing Mode</label>
+          <select name="pricing_mode" id="pf-pricing-mode">
+            <option value="manual" ${p.pricing_mode !== 'auto' ? 'selected' : ''}>Manual Fixed Price (Protected from Rate Changes)</option>
+            <option value="auto" ${p.pricing_mode === 'auto' ? 'selected' : ''}>Auto Live Gold/Silver Rate + Charges</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Manual Fixed Selling Price (₹)</label>
+          <input name="price" type="number" min="0" step="1" value="${Number(p.base_price ?? p.price ?? 0)}">
         </div>
         <div class="field">
           <label>MRP (₹)</label>
           <input name="mrp" type="number" min="0" step="1" value="${Number(p.mrp || 0)}">
         </div>
         <div class="field">
-          <label>Weight (grams)</label>
+          <label>Gross Weight (grams)</label>
           <input name="weight_grams" type="number" min="0" step="0.01" value="${p.weight_grams ?? ''}">
+        </div>
+        <div class="field">
+          <label>Net Metal Weight (grams)</label>
+          <input name="net_weight_grams" type="number" min="0" step="0.01" value="${p.net_weight_grams ?? p.weight_grams ?? ''}">
+        </div>
+        <div class="field">
+          <label>Making Charge Type</label>
+          <select name="making_charge_type">
+            <option value="flat" ${p.making_charge_type === 'flat' ? 'selected' : ''}>Flat (₹)</option>
+            <option value="percent" ${p.making_charge_type === 'percent' ? 'selected' : ''}>Percentage (% of Gold)</option>
+            <option value="per_gram" ${p.making_charge_type === 'per_gram' ? 'selected' : ''}>Per Gram (₹/g)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Making Charge Value</label>
+          <input name="making_charge_value" type="number" min="0" step="0.01" value="${Number(p.making_charge_value || 0)}">
+        </div>
+        <div class="field">
+          <label>Wastage (%)</label>
+          <input name="wastage_pct" type="number" min="0" step="0.1" value="${Number(p.wastage_pct || 0)}">
+        </div>
+        <div class="field">
+          <label>Stone Charges (₹)</label>
+          <input name="stone_charges" type="number" min="0" step="1" value="${Number(p.stone_charges || 0)}">
+        </div>
+        <div class="field">
+          <label>Item Discount (₹)</label>
+          <input name="discount_amount" type="number" min="0" step="1" value="${Number(p.discount_amount || 0)}">
+        </div>
+        <div class="field">
+          <label>GST (%)</label>
+          <input name="gst_pct" type="number" min="0" step="0.1" value="${Number(p.gst_pct ?? 3)}">
         </div>
         <div class="field">
           <label>Stock Quantity</label>
           <input name="stock_qty" type="number" min="0" step="1" value="${Number(p.stock_qty ?? 10)}">
+        </div>
+        <div class="field">
+          <label>Low Stock Alert Threshold</label>
+          <input name="low_stock_threshold" type="number" min="0" step="1" value="${Number(p.low_stock_threshold ?? 2)}">
+        </div>
+        <div class="field full">
+          <label>Variants (optional: <code>Size 16:4.5:0, Size 18:5.0:0</code>)</label>
+          <input name="variants_text" type="text" value="${esc(variantsStr)}" placeholder="Label:NetWeightGrams:OverridePrice (comma separated)">
         </div>
         <div class="field full">
           <label>Product Description</label>
@@ -737,16 +820,34 @@
         const btn = body.querySelector('#pf-save');
         btn.disabled = true;
         try {
+          const parsedVariants = f.variants_text.value.split(',').map(s => s.trim()).filter(Boolean).map(chunk => {
+            const [vName, vWt, vPrice] = chunk.split(':').map(x => x.trim());
+            const obj = { name: vName };
+            if (vWt && !isNaN(Number(vWt))) obj.net_weight_grams = Number(vWt);
+            if (vPrice && Number(vPrice) > 0) obj.price = Number(vPrice);
+            return obj;
+          });
           const payload = {
             name: f.name.value.trim(),
             sku: f.sku.value.trim(),
+            barcode: f.barcode.value.trim(),
             category_id: Number(f.category_id.value),
             collection_name: f.collection_name.value.trim(),
             purity: f.purity.value.trim(),
+            pricing_mode: f.pricing_mode.value,
             price: Number(f.price.value || 0),
             mrp: Number(f.mrp.value || 0),
             weight_grams: f.weight_grams.value === '' ? null : Number(f.weight_grams.value),
+            net_weight_grams: f.net_weight_grams.value === '' ? null : Number(f.net_weight_grams.value),
+            making_charge_type: f.making_charge_type.value,
+            making_charge_value: Number(f.making_charge_value.value || 0),
+            wastage_pct: Number(f.wastage_pct.value || 0),
+            stone_charges: Number(f.stone_charges.value || 0),
+            discount_amount: Number(f.discount_amount.value || 0),
+            gst_pct: Number(f.gst_pct.value || 3),
             stock_qty: Number(f.stock_qty.value || 0),
+            low_stock_threshold: Number(f.low_stock_threshold.value || 2),
+            variants: parsedVariants,
             description: f.description.value,
             is_published: f.is_published.checked,
             is_featured: f.is_featured.checked,
@@ -918,7 +1019,7 @@
         </div>
         <div class="panel-body">
           <div class="notice-gold">
-            <b>Manual Pricing Mode:</b> Automatic rate-based product price changes are disabled. Gold &amp; silver rate updates will never alter your saved product prices.
+            <b>Hybrid Pricing Supported:</b> Products set to <b>Auto Live Rate</b> recalculate automatically with Gold/Silver rate changes. Products set to <b>Manual Fixed</b> keep their fixed price protected.
           </div>
           ${selCount > 0 ? `
             <div class="bulk-bar">
@@ -965,9 +1066,10 @@
                     <td>${p.weight_grams ? p.weight_grams + ' g' : '—'}</td>
                     <td>
                       <b>${inr(p.price)}</b>
+                      <div><span class="badge ${p.pricing_mode === 'auto' ? 'b-gold' : 'b-plum'}" style="font-size:10px">${p.pricing_mode === 'auto' ? 'Auto Rate' : 'Fixed'}</span></div>
                       ${p.mrp > p.price ? `<div style="font-size:12px;color:var(--mut);text-decoration:line-through">${inr(p.mrp)}</div>` : ''}
                     </td>
-                    <td><span class="badge ${p.stock_qty <= 5 ? 'b-warn' : 'b-ok'}">${p.stock_qty}</span></td>
+                    <td><span class="badge ${p.stock_qty <= (p.low_stock_threshold ?? 2) ? 'b-warn' : 'b-ok'}">${p.stock_qty}</span></td>
                     <td>
                       <button class="btn btn-sm ${p.is_published ? 'btn-outline' : 'btn-plum'} toggle-pub" data-id="${p.db_id}">
                         ${p.is_published ? 'Active' : 'Inactive'}
@@ -976,6 +1078,7 @@
                     <td>
                       <div style="display:flex;gap:5px;flex-wrap:wrap">
                         <button class="btn btn-sm btn-plum edit-prod" data-id="${p.db_id}">Edit</button>
+                        <button class="btn btn-sm btn-outline stk-prod" data-id="${p.db_id}">Stock Log</button>
                         <button class="btn btn-sm btn-outline dup-prod" data-id="${p.db_id}">Duplicate</button>
                         <button class="btn btn-sm btn-danger del-prod" data-id="${p.db_id}">Delete</button>
                       </div>
@@ -1042,6 +1145,49 @@
       b.onclick = () => {
         const p = state.products.find(x => x.db_id === Number(b.dataset.id));
         if (p) openProductModal(p);
+      };
+    });
+    root.querySelectorAll('.stk-prod').forEach(b => {
+      b.onclick = async () => {
+        try {
+          const res = await api(`/api/admin/products/${b.dataset.id}/stock-movements`);
+          const p = res.product;
+          openModal(`Stock Log — ${p.name}`, `
+            <p style="margin-bottom:10px">Current Stock: <b>${p.stock_qty}</b> (Low threshold: ${p.low_stock_threshold ?? 2})</p>
+            <form id="stk-adj-form" class="toolbar" style="margin-bottom:14px">
+              <input name="delta" type="number" placeholder="Adjustment (+5 or -2)" required style="width:180px">
+              <input name="reason" type="text" class="grow" placeholder="Reason (e.g. New Stock Arrived / Audit)">
+              <button type="submit" class="btn btn-plum btn-sm">Apply</button>
+            </form>
+            <div class="tbl-wrap" style="max-height:42vh;overflow:auto">
+              <table class="tbl"><thead><tr><th>When</th><th>Change</th><th>Before → After</th><th>Reason</th><th>By</th></tr></thead>
+              <tbody>
+                ${(res.movements || []).map(m => `
+                  <tr>
+                    <td>${esc(fmtDate(m.created_at))}</td>
+                    <td><span class="badge ${m.change_qty >= 0 ? 'b-ok' : 'b-warn'}">${m.change_qty >= 0 ? '+' + m.change_qty : m.change_qty}</span></td>
+                    <td>${m.previous_qty} → <b>${m.new_qty}</b></td>
+                    <td>${esc(m.reason)}</td>
+                    <td>${esc(m.created_by || 'System')}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--mut)">No stock movements recorded yet.</td></tr>'}
+              </tbody></table>
+            </div>
+          `, body => {
+            body.querySelector('#stk-adj-form').onsubmit = async ev => {
+              ev.preventDefault();
+              try {
+                await api(`/api/admin/products/${p.db_id}/stock-adjust`, {
+                  method: 'POST',
+                  body: { delta: Number(ev.target.delta.value), reason: ev.target.reason.value.trim() || 'manual_adjustment' }
+                });
+                toast('Stock adjusted');
+                closeModal();
+                await loadTabData('products');
+              } catch (err) { toast(err.message, true); }
+            };
+          });
+        } catch (err) { toast(err.message, true); }
       };
     });
     root.querySelectorAll('.dup-prod').forEach(b => {
@@ -1260,14 +1406,18 @@
     const hist = state.rates.history || [];
 
     return `
-      <div class="notice-gold">
-        <b>Price Protection Active:</b> Updating Gold &amp; Silver rates updates the storefront live rate ticker only and <b>never automatically changes existing product prices</b>.
+      <div class="notice-gold" style="${cfg.manual_override ? 'border-left:4px solid #a61d14' : ''}">
+        <b>${cfg.manual_override ? 'Manual Rate Override Active:' : 'Rate Pricing Status:'}</b>
+        ${cfg.manual_override
+          ? 'Automatic API sync is paused so your manual counter rates stay active until you disable Manual Override.'
+          : 'Auto-rate products (<code>pricing_mode = auto</code>) calculate dynamically from published rates; manual fixed products remain locked.'}
+        ${cfg.manual_override ? ' <button type="button" class="btn btn-sm btn-plum" id="btn-disable-override" style="margin-left:8px">Disable Manual Override &amp; Resume Auto-Sync</button>' : ''}
       </div>
       <div class="rate-cards">
         <div class="rate-box"><span>Gold 24K (1g)</span><b>${inr(r.gold_24k)}</b></div>
         <div class="rate-box"><span>Gold 22K (1g)</span><b>${inr(r.gold_22k)}</b></div>
-        <div class="rate-box"><span>Silver (1g)</span><b>${inr(r.silver_1g)}</b></div>
-        <div class="rate-box"><span>Gold / Silver Coin (1g)</span><b>${inr(r.gold_coin_1g)} / ${inr(r.silver_coin_1g)}</b></div>
+        <div class="rate-box"><span>18K / 14K / 9K</span><b>${inr(r.gold_18k)} / ${inr(r.gold_14k)} / ${inr(r.gold_9k)}</b></div>
+        <div class="rate-box"><span>Silver (1g) / Coin</span><b>${inr(r.silver_1g)} / ${inr(r.silver_coin_1g)}</b></div>
       </div>
 
       <div class="two-col">
@@ -1458,6 +1608,17 @@
         await loadTabData('rates');
       }
     };
+
+    const disOvr = document.getElementById('btn-disable-override');
+    if (disOvr) {
+      disOvr.onclick = async () => {
+        try {
+          await api('/api/admin/rates/api-config', { method: 'POST', body: { manual_override: false } });
+          toast('Manual override disabled. Background API sync resumed.');
+          await loadTabData('rates');
+        } catch (err) { toast(err.message, true); }
+      };
+    }
   }
 
   async function openInvoiceModal(orderId) {
@@ -1511,9 +1672,11 @@
             </div>
           </div>
         </div>
-        <div class="no-print" style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px">
+        <div class="no-print" style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;flex-wrap:wrap">
+          <a class="btn btn-outline" href="/api/admin/orders/${order.id}/invoice.pdf?download=1" target="_blank" rel="noopener">Download PDF Invoice</a>
+          <a class="btn btn-outline" href="/api/admin/orders/${order.id}/packing-slip.pdf?download=1" target="_blank" rel="noopener">Packing Slip PDF</a>
           <button type="button" class="btn btn-outline" id="inv-close">Close</button>
-          <button type="button" class="btn btn-plum" id="inv-print">Print / Save PDF</button>
+          <button type="button" class="btn btn-plum" id="inv-print">Print View</button>
         </div>
       `, body => {
         body.querySelector('#inv-close').onclick = closeModal;
@@ -1526,7 +1689,9 @@
   async function openOrderModal(orderId) {
     try {
       const { order, customer } = await api(`/api/admin/orders/${orderId}`);
-      openModal(`Order ${order.order_number}`, `
+      const allOrderStatuses = ['New', 'Pending', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned', 'Refunded'];
+      const allPayStatuses = ['Pending', 'Paid', 'Failed', 'Partially Refunded', 'Refunded'];
+      openModal(`Order ${order.order_number} ${order.invoice_number ? '(' + order.invoice_number + ')' : ''}`, `
         <div class="two-col" style="margin-bottom:18px">
           <div style="background:var(--cream-soft);padding:14px;border-radius:8px;border:1px solid var(--border)">
             <h4 style="color:var(--plum);margin-bottom:6px">Customer Details</h4>
@@ -1536,23 +1701,25 @@
             <p style="margin-top:6px;font-size:13.5px;color:var(--mut)">Address: ${esc(order.shipping_address)}</p>
           </div>
           <div style="background:var(--cream-soft);padding:14px;border-radius:8px;border:1px solid var(--border)">
-            <h4 style="color:var(--plum);margin-bottom:6px">Order Summary</h4>
+            <h4 style="color:var(--plum);margin-bottom:6px">Order &amp; Invoice Summary</h4>
+            <p>Invoice No: <code>${esc(order.invoice_number || 'Will auto-assign')}</code></p>
             <p>Order Date: ${esc(fmtDate(order.created_at))}</p>
             <p>Payment Method: ${esc(order.payment_method)}</p>
-            <p>Total Amount: <b style="font-size:18px;color:var(--wine)">${inr(order.total_amount)}</b></p>
-            ${customer ? `<p style="font-size:12.5px;color:var(--mut)">Customer ID #${customer.id}</p>` : ''}
+            <p style="font-size:12.5px;color:var(--mut)">Subtotal: ${inr(order.subtotal || order.total_amount)} ${order.discount_amount > 0 ? `| Discount: -${inr(order.discount_amount)}` : ''} ${order.shipping_amount > 0 ? `| Ship: ${inr(order.shipping_amount)}` : ''} ${order.gst_amount > 0 ? `| GST: ${inr(order.gst_amount)}` : ''}</p>
+            <p>Grand Total: <b style="font-size:18px;color:var(--wine)">${inr(order.total_amount)}</b></p>
+            ${customer ? `<p style="font-size:12px;color:var(--mut)">Customer ID #${customer.id}</p>` : ''}
           </div>
         </div>
 
         <h4 style="color:var(--plum);margin-bottom:8px">Ordered Jewellery Items</h4>
         <div class="tbl-wrap" style="margin-bottom:18px">
           <table class="tbl" style="min-width:480px">
-            <thead><tr><th>Product</th><th>SKU</th><th>Unit Price</th><th>Qty</th><th>Line Total</th></tr></thead>
+            <thead><tr><th>Product</th><th>SKU / Purity / Wt</th><th>Unit Price</th><th>Qty</th><th>Line Total</th></tr></thead>
             <tbody>
               ${order.items.map(it => `
                 <tr>
-                  <td><b>${esc(it.product_name)}</b></td>
-                  <td><code>${esc(it.sku || '—')}</code></td>
+                  <td><b>${esc(it.product_name)}</b>${it.variant_name ? ` <small>(${esc(it.variant_name)})</small>` : ''}</td>
+                  <td><code>${esc(it.sku || '—')}</code><br><small style="color:var(--mut)">${esc(it.purity || '')} ${it.weight_grams > 0 ? it.weight_grams + 'g' : ''}</small></td>
                   <td>${inr(it.unit_price)}</td>
                   <td>${it.quantity}</td>
                   <td><b>${inr(it.line_total)}</b></td>
@@ -1566,14 +1733,30 @@
           <div class="field">
             <label>Order Status</label>
             <select name="order_status">
-              ${['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].map(s => `<option ${order.order_status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              ${allOrderStatuses.map(s => `<option ${order.order_status === s ? 'selected' : ''}>${s}</option>`).join('')}
             </select>
           </div>
           <div class="field">
             <label>Payment Status</label>
             <select name="payment_status">
-              ${['Pending', 'Paid', 'Failed', 'Refunded'].map(s => `<option ${order.payment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              ${allPayStatuses.map(s => `<option ${order.payment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
             </select>
+          </div>
+          <div class="field">
+            <label>Courier Partner</label>
+            <input name="courier_name" type="text" value="${esc(order.courier_name || '')}" placeholder="BlueDart Insured / Sequel">
+          </div>
+          <div class="field">
+            <label>Tracking / AWB ID</label>
+            <input name="tracking_id" type="text" value="${esc(order.tracking_id || '')}" placeholder="AWB tracking number">
+          </div>
+          <div class="field">
+            <label>Tracking URL</label>
+            <input name="tracking_url" type="url" value="${esc(order.tracking_url || '')}" placeholder="https://...">
+          </div>
+          <div class="field">
+            <label>Return / Cancellation Reason</label>
+            <input name="return_reason" type="text" value="${esc(order.return_reason || '')}" placeholder="Optional reason">
           </div>
           <div class="field full">
             <label>Internal / Customer Notes</label>
@@ -1581,12 +1764,21 @@
           </div>
           <div class="full" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-outline" id="ord-inv-btn">Generate &amp; Print Invoice</button>
-              ${order.order_status !== 'Cancelled' ? '<button type="button" class="btn btn-danger" id="ord-cancel-btn">Cancel Order &amp; Restock</button>' : ''}
+              <a class="btn btn-outline" href="/api/admin/orders/${order.id}/invoice.pdf?download=1" target="_blank" rel="noopener">PDF Invoice</a>
+              <a class="btn btn-outline" href="/api/admin/orders/${order.id}/packing-slip.pdf?download=1" target="_blank" rel="noopener">Packing Slip</a>
+              <button type="button" class="btn btn-outline" id="ord-inv-btn">Print View</button>
+              ${order.order_status !== 'Cancelled' ? '<button type="button" class="btn btn-danger" id="ord-cancel-btn">Cancel &amp; Restock</button>' : ''}
+              ${order.order_status !== 'Returned' && order.order_status !== 'Cancelled' ? '<button type="button" class="btn btn-outline" id="ord-ret-btn">Mark Returned</button>' : ''}
             </div>
-            <button type="submit" class="btn btn-plum">Update Order</button>
+            <button type="submit" class="btn btn-plum">Update Order &amp; Notify Customer</button>
           </div>
         </form>
+
+        ${(order.timeline && order.timeline.length) ? `
+          <h4 style="color:var(--plum);margin:18px 0 8px">Order Status Timeline</h4>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Status</th><th>Note</th><th>By</th></tr></thead>
+          <tbody>${order.timeline.map(t => `<tr><td>${esc(fmtDate(t.created_at))}</td><td><b>${esc(t.status || t.order_status)}</b></td><td>${esc(t.note)}</td><td>${esc(t.changed_by)}</td></tr>`).join('')}</tbody></table></div>
+        ` : ''}
       `, body => {
         body.querySelector('#ord-inv-btn').onclick = () => openInvoiceModal(order.id);
         const saveOrder = async (payload) => {
@@ -1602,6 +1794,10 @@
             await saveOrder({
               order_status: f.order_status.value,
               payment_status: f.payment_status.value,
+              courier_name: f.courier_name.value.trim(),
+              tracking_id: f.tracking_id.value.trim(),
+              tracking_url: f.tracking_url.value.trim(),
+              return_reason: f.return_reason.value.trim(),
               notes: f.notes.value
             });
           } catch (err) { toast(err.message, true); }
@@ -1610,7 +1806,14 @@
         if (cancelBtn) {
           cancelBtn.onclick = async () => {
             if (!confirm('Cancel this order and restore product stock?')) return;
-            try { await saveOrder({ order_status: 'Cancelled' }); } catch (err) { toast(err.message, true); }
+            try { await saveOrder({ order_status: 'Cancelled', return_reason: body.querySelector('[name="return_reason"]').value.trim() || 'Cancelled by Admin' }); } catch (err) { toast(err.message, true); }
+          };
+        }
+        const retBtn = body.querySelector('#ord-ret-btn');
+        if (retBtn) {
+          retBtn.onclick = async () => {
+            if (!confirm('Mark this order as Returned and restock inventory?')) return;
+            try { await saveOrder({ order_status: 'Returned', return_status: 'Returned', return_reason: body.querySelector('[name="return_reason"]').value.trim() || 'Customer return' }); } catch (err) { toast(err.message, true); }
           };
         }
       });
@@ -1618,19 +1821,26 @@
   }
 
   function renderOrders() {
+    const selCount = state.selectedOrders.size;
+    const statuses = ['New', 'Pending', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned', 'Refunded'];
     return `
       <div class="panel">
-        <div class="panel-head"><h2>Order Management (${state.orders.length})</h2></div>
+        <div class="panel-head">
+          <h2>Order Management (${state.orders.length})</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${selCount > 0 ? `<button class="btn btn-plum btn-sm" id="btn-bulk-inv">Download ${selCount} Invoice(s) PDF</button>` : ''}
+          </div>
+        </div>
         <div class="panel-body">
           <div class="toolbar">
-            <input class="grow" id="of-search" type="text" placeholder="Search order #, customer, phone, email..." value="${esc(state.orderFilters.search)}">
+            <input class="grow" id="of-search" type="text" placeholder="Search order #, invoice #, customer, phone..." value="${esc(state.orderFilters.search)}">
             <select id="of-status">
               <option value="">All Order Statuses</option>
-              ${['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'].map(s => `<option ${state.orderFilters.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              ${statuses.map(s => `<option ${state.orderFilters.status === s ? 'selected' : ''}>${s}</option>`).join('')}
             </select>
             <select id="of-pay">
               <option value="">All Payment Statuses</option>
-              ${['Pending', 'Paid', 'Failed', 'Refunded'].map(s => `<option ${state.orderFilters.payment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              ${['Pending', 'Paid', 'Failed', 'Partially Refunded', 'Refunded'].map(s => `<option ${state.orderFilters.payment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
             </select>
             <input id="of-from" type="date" value="${esc(state.orderFilters.from)}" title="From Date">
             <input id="of-to" type="date" value="${esc(state.orderFilters.to)}" title="To Date">
@@ -1638,25 +1848,27 @@
           </div>
           <div class="tbl-wrap">
             <table class="tbl">
-              <thead><tr><th>Order #</th><th>Customer</th><th>Items</th><th>Total Amount</th><th>Payment</th><th>Order Status</th><th>Date</th><th>Action</th></tr></thead>
+              <thead><tr><th><input type="checkbox" id="ord-sel-all" ${state.orders.length && selCount === state.orders.length ? 'checked' : ''} style="width:auto"></th><th>Order / Invoice</th><th>Customer</th><th>Items</th><th>Total Amount</th><th>Payment</th><th>Order Status</th><th>Date</th><th>Action</th></tr></thead>
               <tbody>
                 ${state.orders.length ? state.orders.map(o => `
                   <tr>
-                    <td><b>${esc(o.order_number)}</b></td>
+                    <td><input type="checkbox" class="ord-chk" data-id="${o.id}" ${state.selectedOrders.has(o.id) ? 'checked' : ''} style="width:auto"></td>
+                    <td><b>${esc(o.order_number)}</b>${o.invoice_number ? `<div style="font-size:11.5px;color:var(--mut)">${esc(o.invoice_number)}</div>` : ''}</td>
                     <td><b>${esc(o.customer_name)}</b><div style="font-size:12px;color:var(--mut)">${esc(o.customer_phone)}</div></td>
                     <td>${o.total_units || o.item_count} item(s)</td>
                     <td><b>${inr(o.total_amount)}</b></td>
                     <td><span class="badge ${o.payment_status === 'Paid' ? 'b-ok' : o.payment_status === 'Failed' ? 'b-err' : 'b-warn'}">${esc(o.payment_status)}</span></td>
-                    <td><span class="badge ${o.order_status === 'Delivered' ? 'b-ok' : o.order_status === 'Cancelled' ? 'b-err' : 'b-plum'}">${esc(o.order_status)}</span></td>
+                    <td><span class="badge ${o.order_status === 'Delivered' ? 'b-ok' : ['Cancelled', 'Returned', 'Refunded'].includes(o.order_status) ? 'b-err' : 'b-plum'}">${esc(o.order_status)}</span></td>
                     <td>${esc(fmtDate(o.created_at))}</td>
                     <td>
-                      <div style="display:flex;gap:6px">
+                      <div style="display:flex;gap:5px;flex-wrap:wrap">
                         <button class="btn btn-sm btn-plum view-ord" data-id="${o.id}">Manage</button>
-                        <button class="btn btn-sm btn-outline inv-ord" data-id="${o.id}">Invoice</button>
+                        <a class="btn btn-sm btn-outline" href="/api/admin/orders/${o.id}/invoice.pdf?download=1" target="_blank" rel="noopener">PDF</a>
+                        <button class="btn btn-sm btn-outline inv-ord" data-id="${o.id}">View</button>
                       </div>
                     </td>
                   </tr>
-                `).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--mut);padding:28px">No orders found matching these filters.</td></tr>'}
+                `).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--mut);padding:28px">No orders found matching these filters.</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -1676,6 +1888,46 @@
     };
     document.getElementById('of-apply').onclick = apply;
     document.getElementById('of-search').onkeydown = e => { if (e.key === 'Enter') apply(); };
+    const selAll = document.getElementById('ord-sel-all');
+    if (selAll) {
+      selAll.onchange = () => {
+        if (selAll.checked) state.orders.forEach(o => state.selectedOrders.add(o.id));
+        else state.selectedOrders.clear();
+        render();
+      };
+    }
+    root.querySelectorAll('.ord-chk').forEach(chk => {
+      chk.onchange = () => {
+        const id = Number(chk.dataset.id);
+        if (chk.checked) state.selectedOrders.add(id);
+        else state.selectedOrders.delete(id);
+        render();
+      };
+    });
+    const bulkBtn = document.getElementById('btn-bulk-inv');
+    if (bulkBtn) {
+      bulkBtn.onclick = async () => {
+        const order_ids = [...state.selectedOrders];
+        try {
+          const resp = await fetch('/api/admin/orders/invoices/bulk.pdf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-csrf-token': state.csrfToken },
+            credentials: 'same-origin',
+            body: JSON.stringify({ order_ids })
+          });
+          if (!resp.ok) throw new Error('Bulk invoice PDF failed');
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `shreedevi-invoices-${new Date().toISOString().slice(0, 10)}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        } catch (err) { toast(err.message, true); }
+      };
+    }
     root.querySelectorAll('.view-ord').forEach(b => {
       b.onclick = () => openOrderModal(Number(b.dataset.id));
     });
@@ -4124,6 +4376,402 @@
     });
   }
 
+  // ---- Coupons & Offers ----
+  function openCouponModal(cp) {
+    const c = cp || { code: '', title: '', description: '', discount_type: 'percent', discount_value: 10, min_order_amount: 0, max_discount: '', starts_at: '', expires_at: '', usage_limit: '', applies_to: 'all', target_ids: [], is_active: true };
+    openModal(cp ? `Edit Coupon: ${c.code}` : 'Create Coupon / Offer', `
+      <form id="cp-form" class="form-grid">
+        <div class="field"><label>Coupon Code *</label><input name="code" type="text" value="${esc(c.code)}" placeholder="FESTIVE10" required style="text-transform:uppercase"></div>
+        <div class="field"><label>Title / Offer Label</label><input name="title" type="text" value="${esc(c.title)}" placeholder="Akshaya Tritiya Offer"></div>
+        <div class="field"><label>Discount Type</label>
+          <select name="discount_type"><option value="percent" ${c.discount_type === 'percent' ? 'selected' : ''}>Percentage (%)</option><option value="fixed" ${c.discount_type === 'fixed' ? 'selected' : ''}>Fixed Amount (₹)</option></select>
+        </div>
+        <div class="field"><label>Discount Value *</label><input name="discount_value" type="number" step="0.01" min="1" value="${Number(c.discount_value || 10)}" required></div>
+        <div class="field"><label>Minimum Order (₹)</label><input name="min_order_amount" type="number" min="0" value="${Number(c.min_order_amount || 0)}"></div>
+        <div class="field"><label>Max Discount Cap (₹, optional)</label><input name="max_discount" type="number" min="0" value="${c.max_discount ?? ''}"></div>
+        <div class="field"><label>Starts At</label><input name="starts_at" type="date" value="${c.starts_at ? String(c.starts_at).slice(0, 10) : ''}"></div>
+        <div class="field"><label>Expires At</label><input name="expires_at" type="date" value="${c.expires_at ? String(c.expires_at).slice(0, 10) : ''}"></div>
+        <div class="field"><label>Total Usage Limit (optional)</label><input name="usage_limit" type="number" min="1" value="${c.usage_limit ?? ''}"></div>
+        <div class="field"><label>Applies To</label>
+          <select name="applies_to"><option value="all" ${c.applies_to === 'all' ? 'selected' : ''}>All Jewellery</option><option value="categories" ${c.applies_to === 'categories' ? 'selected' : ''}>Selected Category IDs</option><option value="products" ${c.applies_to === 'products' ? 'selected' : ''}>Selected Product IDs</option></select>
+        </div>
+        <div class="field full"><label>Target Category / Product IDs (comma separated if restricted)</label><input name="target_ids_text" type="text" value="${esc((c.target_ids || []).join(', '))}"></div>
+        <div class="field full"><div class="check-row"><label><input type="checkbox" name="is_active" ${c.is_active !== false ? 'checked' : ''}> Active Coupon</label></div></div>
+        <div class="full" style="display:flex;justify-content:flex-end;gap:10px">
+          <button type="button" class="btn btn-outline" id="cp-cancel">Cancel</button>
+          <button type="submit" class="btn btn-plum">${cp ? 'Save Coupon' : 'Create Coupon'}</button>
+        </div>
+      </form>
+    `, body => {
+      body.querySelector('#cp-cancel').onclick = closeModal;
+      body.querySelector('#cp-form').onsubmit = async e => {
+        e.preventDefault();
+        const f = e.target;
+        const payload = {
+          code: f.code.value.trim().toUpperCase(),
+          title: f.title.value.trim(),
+          discount_type: f.discount_type.value,
+          discount_value: Number(f.discount_value.value),
+          min_order_amount: Number(f.min_order_amount.value || 0),
+          max_discount: f.max_discount.value ? Number(f.max_discount.value) : null,
+          starts_at: f.starts_at.value || null,
+          expires_at: f.expires_at.value || null,
+          usage_limit: f.usage_limit.value ? Number(f.usage_limit.value) : null,
+          applies_to: f.applies_to.value,
+          target_ids: f.target_ids_text.value.split(',').map(x => Number(x.trim())).filter(Boolean),
+          is_active: f.is_active.checked
+        };
+        try {
+          if (cp) await api(`/api/admin/coupons/${cp.id}`, { method: 'PUT', body: payload });
+          else await api('/api/admin/coupons', { method: 'POST', body: payload });
+          toast('Coupon saved');
+          closeModal();
+          await loadTabData('coupons');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+  }
+
+  function renderCoupons() {
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Coupons &amp; Promotional Offers (${state.coupons.length})</h2>
+          <button class="btn btn-plum" id="btn-add-cp">+ Create Coupon</button>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Code</th><th>Offer</th><th>Discount</th><th>Min Order</th><th>Usage</th><th>Validity</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${state.coupons.length ? state.coupons.map(c => `
+                <tr>
+                  <td><code><b>${esc(c.code)}</b></code></td>
+                  <td>${esc(c.title || c.code)}<div style="font-size:11.5px;color:var(--mut)">Applies: ${esc(c.applies_to)}</div></td>
+                  <td><b>${c.discount_type === 'percent' ? c.discount_value + '%' : inr(c.discount_value)}</b>${c.max_discount ? `<br><small>Max ${inr(c.max_discount)}</small>` : ''}</td>
+                  <td>${c.min_order_amount > 0 ? inr(c.min_order_amount) : '—'}</td>
+                  <td>${c.used_count}${c.usage_limit ? ' / ' + c.usage_limit : ''}</td>
+                  <td style="font-size:12px">${c.expires_at ? 'Until ' + esc(String(c.expires_at).slice(0, 10)) : 'No expiry'}</td>
+                  <td><span class="badge ${c.is_active ? 'b-ok' : 'b-err'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
+                  <td><div style="display:flex;gap:6px"><button class="btn btn-sm btn-plum edit-cp" data-id="${c.id}">Edit</button><button class="btn btn-sm btn-danger del-cp" data-id="${c.id}">Delete</button></div></td>
+                </tr>
+              `).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--mut);padding:26px">No coupons created yet. Click "+ Create Coupon" to add a festive offer.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindCouponsEvents() {
+    document.getElementById('btn-add-cp').onclick = () => openCouponModal(null);
+    root.querySelectorAll('.edit-cp').forEach(b => {
+      b.onclick = () => openCouponModal(state.coupons.find(x => x.id === Number(b.dataset.id)));
+    });
+    root.querySelectorAll('.del-cp').forEach(b => {
+      b.onclick = async () => {
+        if (!confirm('Delete this coupon?')) return;
+        await api(`/api/admin/coupons/${b.dataset.id}`, { method: 'DELETE' });
+        toast('Coupon deleted');
+        await loadTabData('coupons');
+      };
+    });
+  }
+
+  // ---- Showrooms & Google Maps ----
+  function openShowroomModal(sh) {
+    const s = sh || { name: '', address: '', phone: '', email: '', hours: 'Mon – Sun: 10:00 AM – 8:30 PM', maps_url: '', embed_url: '', directions_url: '', is_primary: false, is_active: true, display_order: state.showrooms.length + 1 };
+    openModal(sh ? `Edit Showroom: ${s.name}` : 'Add Showroom Location', `
+      <form id="sh-form" class="form-grid">
+        <div class="field full"><label>Showroom Name *</label><input name="name" type="text" value="${esc(s.name)}" required></div>
+        <div class="field full"><label>Full Street Address *</label><textarea name="address" rows="2" required>${esc(s.address)}</textarea></div>
+        <div class="field"><label>Phone</label><input name="phone" type="text" value="${esc(s.phone)}"></div>
+        <div class="field"><label>Email</label><input name="email" type="email" value="${esc(s.email)}"></div>
+        <div class="field"><label>Showroom Hours</label><input name="hours" type="text" value="${esc(s.hours)}"></div>
+        <div class="field"><label>Display Order</label><input name="display_order" type="number" value="${Number(s.display_order || 1)}"></div>
+        <div class="field full"><label>Google Maps Embed URL (<code>https://www.google.com/maps/embed?pb=...</code>)</label><input name="embed_url" type="url" value="${esc(s.embed_url)}"></div>
+        <div class="field full"><label>Google Maps Link URL</label><input name="maps_url" type="url" value="${esc(s.maps_url)}"></div>
+        <div class="field full"><label>Get Directions URL</label><input name="directions_url" type="url" value="${esc(s.directions_url)}"></div>
+        <div class="field full"><div class="check-row"><label><input type="checkbox" name="is_primary" ${s.is_primary ? 'checked' : ''}> Primary Flagship Showroom</label><label><input type="checkbox" name="is_active" ${s.is_active !== false ? 'checked' : ''}> Active on Contact Page</label></div></div>
+        <div class="full" style="display:flex;justify-content:flex-end;gap:10px">
+          <button type="button" class="btn btn-outline" id="sh-cancel">Cancel</button>
+          <button type="submit" class="btn btn-plum">${sh ? 'Save Showroom' : 'Add Showroom'}</button>
+        </div>
+      </form>
+    `, body => {
+      body.querySelector('#sh-cancel').onclick = closeModal;
+      body.querySelector('#sh-form').onsubmit = async e => {
+        e.preventDefault();
+        const f = e.target;
+        const payload = {
+          name: f.name.value.trim(),
+          address: f.address.value.trim(),
+          phone: f.phone.value.trim(),
+          email: f.email.value.trim(),
+          hours: f.hours.value.trim(),
+          display_order: Number(f.display_order.value || 0),
+          embed_url: f.embed_url.value.trim(),
+          maps_url: f.maps_url.value.trim(),
+          directions_url: f.directions_url.value.trim(),
+          is_primary: f.is_primary.checked,
+          is_active: f.is_active.checked
+        };
+        try {
+          if (sh) await api(`/api/admin/showrooms/${sh.id}`, { method: 'PUT', body: payload });
+          else await api('/api/admin/showrooms', { method: 'POST', body: payload });
+          toast('Showroom location saved');
+          closeModal();
+          await loadTabData('showrooms');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+  }
+
+  function renderShowrooms() {
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Showrooms &amp; Google Maps (${state.showrooms.length})</h2>
+          <button class="btn btn-plum" id="btn-add-sh">+ Add Showroom</button>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Showroom</th><th>Address</th><th>Phone / Hours</th><th>Flags</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${state.showrooms.map(s => `
+                <tr>
+                  <td><b>${esc(s.name)}</b></td>
+                  <td style="font-size:13px">${esc(s.address)}</td>
+                  <td style="font-size:12.5px">${esc(s.phone)}<br><small style="color:var(--mut)">${esc(s.hours)}</small></td>
+                  <td>${s.is_primary ? '<span class="badge b-gold">Primary</span> ' : ''}<span class="badge ${s.is_active ? 'b-ok' : 'b-err'}">${s.is_active ? 'Active' : 'Hidden'}</span></td>
+                  <td><div style="display:flex;gap:6px"><button class="btn btn-sm btn-plum edit-sh" data-id="${s.id}">Edit</button><button class="btn btn-sm btn-danger del-sh" data-id="${s.id}">Delete</button></div></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindShowroomsEvents() {
+    document.getElementById('btn-add-sh').onclick = () => openShowroomModal(null);
+    root.querySelectorAll('.edit-sh').forEach(b => { b.onclick = () => openShowroomModal(state.showrooms.find(x => x.id === Number(b.dataset.id))); });
+    root.querySelectorAll('.del-sh').forEach(b => {
+      b.onclick = async () => {
+        if (!confirm('Delete this showroom location?')) return;
+        await api(`/api/admin/showrooms/${b.dataset.id}`, { method: 'DELETE' });
+        toast('Showroom deleted');
+        await loadTabData('showrooms');
+      };
+    });
+  }
+
+  // ---- Reports ----
+  function renderReports() {
+    const r = state.reports || { summary: {}, sales_series: [], products: [], categories: [], payments: [], inventory: [], refunds: [] };
+    const s = r.summary || {};
+    const sub = state.reportFilters.subtab || 'sales';
+    const q = new URLSearchParams({ from: state.reportFilters.from || '', to: state.reportFilters.to || '', group_by: state.reportFilters.group_by || 'daily', type: sub }).toString();
+
+    let tableHtml = '';
+    if (sub === 'sales') {
+      tableHtml = `<table class="tbl"><thead><tr><th>Period</th><th>Orders</th><th>Net Revenue</th><th>GST Collected</th><th>Refunded</th></tr></thead><tbody>${(r.sales_series || []).map(x => `<tr><td><b>${esc(x.period)}</b></td><td>${x.order_count}</td><td><b>${inr(x.revenue)}</b></td><td>${inr(x.gst_amount)}</td><td>${inr(x.refund_amount)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--mut);padding:20px">No sales in selected date range.</td></tr>'}</tbody></table>`;
+    } else if (sub === 'products') {
+      tableHtml = `<table class="tbl"><thead><tr><th>SKU</th><th>Product</th><th>Units Sold</th><th>Revenue</th><th>Current Stock</th></tr></thead><tbody>${(r.products || []).map(x => `<tr><td><code>${esc(x.sku || '-')}</code></td><td><b>${esc(x.product_name)}</b></td><td>${x.units_sold}</td><td><b>${inr(x.revenue)}</b></td><td>${x.stock_qty}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--mut);padding:20px">No product sales yet.</td></tr>'}</tbody></table>`;
+    } else if (sub === 'categories') {
+      tableHtml = `<table class="tbl"><thead><tr><th>Category</th><th>Catalog Items</th><th>Units Sold</th><th>Revenue</th></tr></thead><tbody>${(r.categories || []).map(x => `<tr><td><b>${esc(x.category_name)}</b></td><td>${x.product_count}</td><td>${x.units_sold}</td><td><b>${inr(x.revenue)}</b></td></tr>`).join('')}</tbody></table>`;
+    } else if (sub === 'payments') {
+      tableHtml = `<table class="tbl"><thead><tr><th>Payment Method</th><th>Payment Status</th><th>Orders</th><th>Amount</th><th>Refunded</th></tr></thead><tbody>${(r.payments || []).map(x => `<tr><td><b>${esc(x.payment_method)}</b></td><td>${esc(x.payment_status)}</td><td>${x.count}</td><td><b>${inr(x.amount)}</b></td><td>${inr(x.refunded)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--mut);padding:20px">No payments recorded.</td></tr>'}</tbody></table>`;
+    } else if (sub === 'inventory') {
+      tableHtml = `<table class="tbl"><thead><tr><th>SKU</th><th>Product</th><th>Category</th><th>Stock</th><th>Threshold</th><th>Stock Value</th></tr></thead><tbody>${(r.inventory || []).map(x => `<tr><td><code>${esc(x.sku || '-')}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(x.category_name)}</td><td><span class="badge ${x.is_low_stock ? 'b-warn' : 'b-ok'}">${x.stock_qty}</span></td><td>${x.low_stock_threshold}</td><td><b>${inr(x.stock_value)}</b></td></tr>`).join('')}</tbody></table>`;
+    } else if (sub === 'refunds') {
+      tableHtml = `<table class="tbl"><thead><tr><th>Order #</th><th>Customer</th><th>Order Total</th><th>Refunded</th><th>Order Status</th><th>Payment Status</th></tr></thead><tbody>${(r.refunds || []).map(x => `<tr><td><b>${esc(x.order_number)}</b></td><td>${esc(x.customer_name)}</td><td>${inr(x.total_amount)}</td><td><b style="color:#a61d14">${inr(x.refund_amount)}</b></td><td>${esc(x.order_status)}</td><td>${esc(x.payment_status)}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--mut);padding:20px">No refunds or cancellations recorded.</td></tr>'}</tbody></table>`;
+    }
+
+    return `
+      <div class="kpi-grid">
+        <div class="kpi-card plum-card"><div class="kpi-label">Net Revenue</div><div class="kpi-val">${inr(s.net_revenue)}</div><div class="kpi-sub">${s.total_orders || 0} total order(s)</div></div>
+        <div class="kpi-card"><div class="kpi-label">GST Summary</div><div class="kpi-val">${inr(s.total_gst)}</div><div class="kpi-sub">Discounts given: ${inr(s.total_discounts)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Refunds / Cancels</div><div class="kpi-val">${inr(s.total_refunded)}</div><div class="kpi-sub">${s.cancelled_or_returned_count || 0} cancelled/returned</div></div>
+        <div class="kpi-card"><div class="kpi-label">Shipping Collected</div><div class="kpi-val">${inr(s.total_shipping)}</div><div class="kpi-sub">Grouping: ${esc(r.group_by)}</div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Detailed Business Reports</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="btn btn-sm btn-outline" href="/api/admin/reports/export.csv?${q}">Export CSV</a>
+            <a class="btn btn-sm btn-plum" href="/api/admin/reports/export.pdf?${q}" target="_blank" rel="noopener">Export PDF</a>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="toolbar">
+            <input id="rp-from" type="date" value="${esc(state.reportFilters.from)}">
+            <input id="rp-to" type="date" value="${esc(state.reportFilters.to)}">
+            <select id="rp-group">
+              ${['daily', 'weekly', 'monthly', 'yearly'].map(g => `<option value="${g}" ${state.reportFilters.group_by === g ? 'selected' : ''}>Group: ${g}</option>`).join('')}
+            </select>
+            <button class="btn btn-plum btn-sm" id="rp-apply">Apply Range</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+            ${[['sales', 'Sales Summary'], ['products', 'Product Sales'], ['categories', 'Category Breakdown'], ['payments', 'Payment Methods'], ['inventory', 'Inventory Valuation'], ['refunds', 'Returns & Refunds']].map(([k, l]) => `<button class="btn btn-sm ${sub === k ? 'btn-plum' : 'btn-outline'} rp-sub" data-sub="${k}">${l}</button>`).join('')}
+          </div>
+          <div class="tbl-wrap">${tableHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindReportsEvents() {
+    document.getElementById('rp-apply').onclick = () => {
+      state.reportFilters.from = document.getElementById('rp-from').value;
+      state.reportFilters.to = document.getElementById('rp-to').value;
+      state.reportFilters.group_by = document.getElementById('rp-group').value;
+      loadTabData('reports');
+    };
+    root.querySelectorAll('.rp-sub').forEach(b => {
+      b.onclick = () => { state.reportFilters.subtab = b.dataset.sub; render(); };
+    });
+  }
+
+  // ---- Store, GST, Invoice & Email Settings ----
+  function renderSettings() {
+    const st = state.settings.store_settings || {};
+    const em = state.settings.email_settings || {};
+    return `
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h3>Store Details, GST &amp; Invoice Rules</h3></div>
+          <div class="panel-body">
+            <form id="store-settings-form" class="form-grid">
+              <div class="field"><label>Store Brand Name</label><input name="store_name" type="text" value="${esc(st.store_name || '')}"></div>
+              <div class="field"><label>Legal Entity Name (for Tax Invoice)</label><input name="legal_name" type="text" value="${esc(st.legal_name || '')}"></div>
+              <div class="field"><label>GSTIN (blank = Order Invoice only)</label><input name="gstin" type="text" value="${esc(st.gstin || '')}" placeholder="e.g. 33AABCS1429B1ZS"></div>
+              <div class="field"><label>Store Phone</label><input name="phone" type="text" value="${esc(st.phone || '')}"></div>
+              <div class="field full"><label>Registered Address</label><textarea name="address" rows="2">${esc(st.address || '')}</textarea></div>
+              <div class="field"><label>Default GST (%)</label><input name="default_gst_pct" type="number" step="0.1" value="${Number(st.default_gst_pct ?? 3)}"></div>
+              <div class="field"><label>Standard Shipping Fee (₹)</label><input name="shipping_charge" type="number" min="0" value="${Number(st.shipping_charge ?? 0)}"></div>
+              <div class="field"><label>Free Shipping Above (₹)</label><input name="free_shipping_threshold" type="number" min="0" value="${Number(st.free_shipping_threshold ?? 50000)}"></div>
+              <div class="field"><label>Invoice Number Prefix</label><input name="invoice_prefix" type="text" value="${esc(st.invoice_prefix || 'SDJ/INV')}"></div>
+              <div class="field full"><label>Invoice Footer / Terms</label><textarea name="invoice_terms" rows="2">${esc(st.invoice_terms || '')}</textarea></div>
+              <div class="field full"><div class="check-row"><label><input type="checkbox" name="tax_inclusive" ${st.tax_inclusive !== false ? 'checked' : ''}> Product Prices Are Tax-Inclusive</label></div></div>
+              <div class="full"><button type="submit" class="btn btn-plum">Save Store &amp; Tax Settings</button></div>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Email Notifications (Resend API)</h3>
+            <span class="badge ${em.api_key_configured ? 'b-ok' : 'b-warn'}">${em.api_key_configured ? 'RESEND_API_KEY Ready' : 'API Key Missing in .env'}</span>
+          </div>
+          <div class="panel-body">
+            <form id="email-settings-form" class="form-grid">
+              <div class="field"><label>Sender Display Name</label><input name="from_name" type="text" value="${esc(em.from_name || '')}"></div>
+              <div class="field"><label>Verified Sender Email (From)</label><input name="from_email" type="email" value="${esc(em.from_email || '')}"></div>
+              <div class="field"><label>Admin Alert Recipient (Business Email)</label><input name="business_email" type="email" value="${esc(em.business_email || '')}"></div>
+              <div class="field"><label>Reply-To Email</label><input name="reply_to" type="email" value="${esc(em.reply_to || '')}"></div>
+              <div class="field full">
+                <div class="check-row">
+                  <label><input type="checkbox" name="enabled" ${em.enabled !== false ? 'checked' : ''}> Enable Automated Emails</label>
+                  <label><input type="checkbox" name="notify_customer_on_order" ${em.notify_customer_on_order !== false ? 'checked' : ''}> Email Customer on Order/Status</label>
+                  <label><input type="checkbox" name="notify_admin_on_order" ${em.notify_admin_on_order !== false ? 'checked' : ''}> Alert Admin on New Orders</label>
+                  <label><input type="checkbox" name="attach_invoice_pdf" ${em.attach_invoice_pdf !== false ? 'checked' : ''}> Attach Invoice PDF</label>
+                </div>
+              </div>
+              <div class="full" style="display:flex;gap:10px;flex-wrap:wrap">
+                <button type="submit" class="btn btn-plum">Save Email Settings</button>
+                <button type="button" class="btn btn-outline" id="btn-test-email">Send Test Email</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>Recent Email Delivery Logs (${state.emailLogs.length})</h3></div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Time</th><th>Event</th><th>Recipient</th><th>Subject</th><th>Status</th><th>Detail / Provider ID</th></tr></thead>
+            <tbody>
+              ${state.emailLogs.length ? state.emailLogs.map(l => `
+                <tr>
+                  <td>${esc(fmtDate(l.created_at))}</td>
+                  <td><code>${esc(l.event_type)}</code></td>
+                  <td>${esc(l.recipient)}</td>
+                  <td>${esc(l.subject)}</td>
+                  <td><span class="badge ${l.status === 'sent' ? 'b-ok' : l.status === 'failed' ? 'b-err' : 'b-warn'}">${esc(l.status)}</span></td>
+                  <td style="font-size:12px">${esc(l.error_message || l.provider_id || '—')}</td>
+                </tr>
+              `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--mut);padding:20px">No email delivery attempts logged yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindSettingsEvents() {
+    document.getElementById('store-settings-form').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          body: {
+            store_settings: {
+              store_name: f.store_name.value.trim(),
+              legal_name: f.legal_name.value.trim(),
+              gstin: f.gstin.value.trim(),
+              phone: f.phone.value.trim(),
+              address: f.address.value.trim(),
+              default_gst_pct: Number(f.default_gst_pct.value || 3),
+              shipping_charge: Number(f.shipping_charge.value || 0),
+              free_shipping_threshold: Number(f.free_shipping_threshold.value || 0),
+              invoice_prefix: f.invoice_prefix.value.trim() || 'SDJ/INV',
+              invoice_terms: f.invoice_terms.value.trim(),
+              tax_inclusive: f.tax_inclusive.checked
+            }
+          }
+        });
+        toast('Store, GST & invoice settings saved');
+        await loadTabData('settings');
+      } catch (err) { toast(err.message, true); }
+    };
+    document.getElementById('email-settings-form').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          body: {
+            email_settings: {
+              from_name: f.from_name.value.trim(),
+              from_email: f.from_email.value.trim(),
+              business_email: f.business_email.value.trim(),
+              reply_to: f.reply_to.value.trim(),
+              enabled: f.enabled.checked,
+              notify_customer_on_order: f.notify_customer_on_order.checked,
+              notify_admin_on_order: f.notify_admin_on_order.checked,
+              attach_invoice_pdf: f.attach_invoice_pdf.checked
+            }
+          }
+        });
+        toast('Email settings saved');
+        await loadTabData('settings');
+      } catch (err) { toast(err.message, true); }
+    };
+    document.getElementById('btn-test-email').onclick = async () => {
+      try {
+        const res = await api('/api/admin/settings/test-email', { method: 'POST', body: {} });
+        toast('Test email queued successfully! ID: ' + (res.id || 'ok'));
+        await loadTabData('settings');
+      } catch (err) {
+        toast(err.message, true);
+        await loadTabData('settings');
+      }
+    };
+  }
+
   // ---- Main Render ----
   const titles = {
     overview: 'Dashboard Overview',
@@ -4132,8 +4780,11 @@
     curatedCollections: 'Collections Management',
     rates: 'Gold & Silver Rates',
     orders: 'Order Management',
+    coupons: 'Coupons & Offers',
     payments: 'Payments & Refunds',
     customers: 'Customer Directory',
+    reports: 'Reports & Analytics',
+    showrooms: 'Showrooms & Google Maps',
     menus: 'Menu Management',
     contacts: 'WhatsApp & Contact',
     headerFooter: 'Header & Footer',
@@ -4143,6 +4794,7 @@
     media: 'Media Library',
     seo: 'SEO Management',
     enquiries: 'Customer Enquiries',
+    settings: 'Store, GST & Email Settings',
     backup: 'Backup, Restore & CSV',
     security: 'Security, Profile & Logs'
   };
@@ -4161,8 +4813,11 @@
       ['curatedCollections', 'Collections'],
       ['rates', 'Gold & Silver Rates'],
       ['orders', 'Orders'],
+      ['coupons', 'Coupons & Offers'],
       ['payments', 'Payments & Refunds'],
       ['customers', 'Customers'],
+      ['reports', 'Reports & Analytics'],
+      ['showrooms', 'Showrooms & Maps'],
       ['menus', 'Menu Management'],
       ['contacts', 'WhatsApp & Contact'],
       ['headerFooter', 'Header & Footer'],
@@ -4172,6 +4827,7 @@
       ['media', 'Media Library'],
       ['seo', 'SEO Management'],
       ['enquiries', 'Enquiries'],
+      ['settings', 'Store & Email Settings'],
       ['backup', 'Backup & CSV'],
       ['security', 'Security & Profile']
     ];
@@ -4183,8 +4839,11 @@
     else if (state.tab === 'curatedCollections') viewHtml = renderCuratedCollections();
     else if (state.tab === 'rates') viewHtml = renderRates();
     else if (state.tab === 'orders') viewHtml = renderOrders();
+    else if (state.tab === 'coupons') viewHtml = renderCoupons();
     else if (state.tab === 'payments') viewHtml = renderPayments();
     else if (state.tab === 'customers') viewHtml = renderCustomers();
+    else if (state.tab === 'reports') viewHtml = renderReports();
+    else if (state.tab === 'showrooms') viewHtml = renderShowrooms();
     else if (state.tab === 'menus') viewHtml = renderMenus();
     else if (state.tab === 'contacts') viewHtml = renderContacts();
     else if (state.tab === 'headerFooter') viewHtml = renderHeaderFooter();
@@ -4194,6 +4853,7 @@
     else if (state.tab === 'media') viewHtml = renderMedia();
     else if (state.tab === 'seo') viewHtml = renderSeo();
     else if (state.tab === 'enquiries') viewHtml = renderEnquiries();
+    else if (state.tab === 'settings') viewHtml = renderSettings();
     else if (state.tab === 'backup') viewHtml = renderBackup();
     else if (state.tab === 'security') viewHtml = renderSecurity();
 
@@ -4268,8 +4928,11 @@
     else if (state.tab === 'curatedCollections') bindCuratedCollectionsEvents();
     else if (state.tab === 'rates') bindRatesEvents();
     else if (state.tab === 'orders') bindOrdersEvents();
+    else if (state.tab === 'coupons') bindCouponsEvents();
     else if (state.tab === 'payments') bindPaymentsEvents();
     else if (state.tab === 'customers') bindCustomersEvents();
+    else if (state.tab === 'reports') bindReportsEvents();
+    else if (state.tab === 'showrooms') bindShowroomsEvents();
     else if (state.tab === 'menus') bindMenusEvents();
     else if (state.tab === 'contacts') bindContactsEvents();
     else if (state.tab === 'headerFooter') bindHeaderFooterEvents();
@@ -4279,6 +4942,7 @@
     else if (state.tab === 'media') bindMediaEvents();
     else if (state.tab === 'seo') bindSeoEvents();
     else if (state.tab === 'enquiries') bindEnquiriesEvents();
+    else if (state.tab === 'settings') bindSettingsEvents();
     else if (state.tab === 'backup') bindBackupEvents();
     else if (state.tab === 'security') bindSecurityEvents();
   }

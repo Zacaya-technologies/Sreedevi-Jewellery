@@ -33,8 +33,21 @@ const {
   getCuratedCollections,
   getNavMenus,
   getCustomPages,
+  getShowrooms,
   logActivity
 } = require('../services/storefrontService');
+const { getStoreSettings, generateNextInvoiceNumber } = require('../services/pricingService');
+const {
+  generateInvoicePdfBuffer,
+  generateBulkInvoicesPdfBuffer,
+  generatePackingSlipPdfBuffer,
+  generateReportPdfBuffer
+} = require('../services/pdfService');
+const {
+  getEmailSettings,
+  sendEmail,
+  sendOrderLifecycleEmail
+} = require('../services/emailService');
 const {
   getPublicRazorpayInfo,
   issueRazorpayRefund
@@ -261,7 +274,9 @@ router.get('/dashboard', (req, res) => {
     .sort((a, b) => b.sales_count - a.sales_count || (b.is_featured ? 1 : 0) - (a.is_featured ? 1 : 0))
     .slice(0, 5);
 
-  const lowStockList = getProducts().filter(p => p.stock_qty <= 5).slice(0, 5);
+  const lowStockList = getProducts()
+    .filter(p => p.stock_qty <= Number(p.low_stock_threshold ?? 2))
+    .slice(0, 8);
   const recentActivities = db.prepare('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 10').all();
 
   res.json({
@@ -314,14 +329,25 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
   if (!images.includes(featuredImage)) images.unshift(featuredImage);
 
   const created = transaction(() => {
+    const pricingMode = ['auto', 'manual'].includes(String(b.pricing_mode || '').toLowerCase()) ? String(b.pricing_mode).toLowerCase() : 'manual';
+    const makingType = ['flat', 'percent', 'per_gram'].includes(String(b.making_charge_type || '').toLowerCase()) ? String(b.making_charge_type).toLowerCase() : 'flat';
+    const netWt = b.net_weight_grams === '' || b.net_weight_grams === null || b.net_weight_grams === undefined
+      ? (b.weight_grams === '' || b.weight_grams === null || b.weight_grams === undefined ? null : Number(b.weight_grams))
+      : Number(b.net_weight_grams);
+    const variantsJson = Array.isArray(b.variants) ? JSON.stringify(b.variants) : (typeof b.variants_json === 'string' ? b.variants_json : '[]');
+    const stockInit = Math.max(0, parseInt(b.stock_qty ?? 10, 10) || 0);
+
     const info = db.prepare(`
       INSERT INTO products (
-        sku, name, description, category_id, collection_name,
-        price, mrp, weight_grams, purity, stock_qty,
+        sku, barcode, name, description, category_id, collection_name,
+        price, mrp, weight_grams, net_weight_grams, purity, pricing_mode,
+        making_charge_type, making_charge_value, wastage_pct, stone_charges,
+        discount_amount, gst_pct, variants_json, low_stock_threshold, stock_qty,
         is_featured, is_published, featured_image, meta_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       String(b.sku || '').trim(),
+      String(b.barcode || '').trim(),
       name,
       String(b.description || ''),
       categoryId,
@@ -329,8 +355,18 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
       Math.max(0, Number(b.price) || 0),
       Math.max(0, Number(b.mrp) || 0),
       b.weight_grams === '' || b.weight_grams === null || b.weight_grams === undefined ? null : Number(b.weight_grams),
+      netWt,
       String(b.purity || '').trim(),
-      Math.max(0, parseInt(b.stock_qty ?? 10, 10) || 0),
+      pricingMode,
+      makingType,
+      Math.max(0, Number(b.making_charge_value) || 0),
+      Math.max(0, Number(b.wastage_pct) || 0),
+      Math.max(0, Number(b.stone_charges) || 0),
+      Math.max(0, Number(b.discount_amount) || 0),
+      b.gst_pct === '' || b.gst_pct === null || b.gst_pct === undefined ? 3 : Math.max(0, Number(b.gst_pct)),
+      variantsJson,
+      Math.max(0, parseInt(b.low_stock_threshold ?? 2, 10) || 0),
+      stockInit,
       b.is_featured ? 1 : 0,
       b.is_published === false ? 0 : 1,
       featuredImage,
@@ -338,6 +374,12 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
     );
 
     const pid = Number(info.lastInsertRowid);
+    if (stockInit > 0) {
+      db.prepare(`
+        INSERT INTO stock_movements (product_id, product_name, sku, change_qty, previous_qty, new_qty, reason, reference_type, reference_id, created_by)
+        VALUES (?, ?, ?, ?, 0, ?, 'initial_stock', 'product', ?, ?)
+      `).run(pid, name, String(b.sku || '').trim(), stockInit, stockInit, String(pid), req.admin.name);
+    }
     const insImg = db.prepare(`
       INSERT INTO product_images (product_id, image_url, is_featured, sort_order)
       VALUES (?, ?, ?, ?)
@@ -638,30 +680,65 @@ router.put('/products/:id', requireRole('super_admin', 'manager', 'editor'), (re
   if (!images.includes(featuredImage)) images.unshift(featuredImage);
 
   const updated = transaction(() => {
+    const nextStock = Math.max(0, parseInt(b.stock_qty ?? existing.stock_qty, 10) || 0);
+    const prevStock = Number(existing.stock_qty ?? 0);
+    const pricingMode = b.pricing_mode !== undefined
+      ? (['auto', 'manual'].includes(String(b.pricing_mode).toLowerCase()) ? String(b.pricing_mode).toLowerCase() : existing.pricing_mode)
+      : (existing.pricing_mode || 'manual');
+    const makingType = b.making_charge_type !== undefined
+      ? (['flat', 'percent', 'per_gram'].includes(String(b.making_charge_type).toLowerCase()) ? String(b.making_charge_type).toLowerCase() : existing.making_charge_type)
+      : (existing.making_charge_type || 'flat');
+    const netWt = b.net_weight_grams === '' || b.net_weight_grams === null
+      ? null
+      : Number(b.net_weight_grams ?? existing.net_weight_grams ?? existing.weight_grams);
+    const variantsJson = Array.isArray(b.variants)
+      ? JSON.stringify(b.variants)
+      : (typeof b.variants_json === 'string' ? b.variants_json : JSON.stringify(existing.variants || []));
+
     db.prepare(`
       UPDATE products SET
-        sku = ?, name = ?, description = ?, category_id = ?, collection_name = ?,
-        price = ?, mrp = ?, weight_grams = ?, purity = ?, stock_qty = ?,
+        sku = ?, barcode = ?, name = ?, description = ?, category_id = ?, collection_name = ?,
+        price = ?, mrp = ?, weight_grams = ?, net_weight_grams = ?, purity = ?, pricing_mode = ?,
+        making_charge_type = ?, making_charge_value = ?, wastage_pct = ?, stone_charges = ?,
+        discount_amount = ?, gst_pct = ?, variants_json = ?, low_stock_threshold = ?, stock_qty = ?,
         is_featured = ?, is_published = ?, featured_image = ?, meta_json = ?,
         updated_at = datetime('now')
       WHERE id = ?
     `).run(
       String(b.sku ?? existing.sku).trim(),
+      String(b.barcode ?? existing.barcode ?? '').trim(),
       name,
       String(b.description ?? existing.description),
       categoryId,
       String(b.collection_name ?? existing.collection_name).trim(),
-      Math.max(0, Number(b.price ?? existing.price) || 0),
+      Math.max(0, Number(b.price ?? existing.base_price ?? existing.price) || 0),
       Math.max(0, Number(b.mrp ?? existing.mrp) || 0),
       b.weight_grams === '' || b.weight_grams === null ? null : Number(b.weight_grams ?? existing.weight_grams),
+      netWt,
       String(b.purity ?? existing.purity).trim(),
-      Math.max(0, parseInt(b.stock_qty ?? existing.stock_qty, 10) || 0),
+      pricingMode,
+      makingType,
+      Math.max(0, Number(b.making_charge_value ?? existing.making_charge_value) || 0),
+      Math.max(0, Number(b.wastage_pct ?? existing.wastage_pct) || 0),
+      Math.max(0, Number(b.stone_charges ?? existing.stone_charges) || 0),
+      Math.max(0, Number(b.discount_amount ?? existing.discount_amount) || 0),
+      b.gst_pct === '' || b.gst_pct === null || b.gst_pct === undefined ? Number(existing.gst_pct ?? 3) : Math.max(0, Number(b.gst_pct)),
+      variantsJson,
+      Math.max(0, parseInt(b.low_stock_threshold ?? existing.low_stock_threshold ?? 2, 10) || 0),
+      nextStock,
       b.is_featured !== undefined ? (b.is_featured ? 1 : 0) : (existing.is_featured ? 1 : 0),
       b.is_published !== undefined ? (b.is_published ? 1 : 0) : (existing.is_published ? 1 : 0),
       featuredImage,
       JSON.stringify(b.meta && typeof b.meta === 'object' ? b.meta : existing.meta),
       existing.db_id
     );
+
+    if (nextStock !== prevStock) {
+      db.prepare(`
+        INSERT INTO stock_movements (product_id, product_name, sku, change_qty, previous_qty, new_qty, reason, reference_type, reference_id, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, 'admin_edit', 'product', ?, ?)
+      `).run(existing.db_id, name, String(b.sku ?? existing.sku).trim(), nextStock - prevStock, prevStock, nextStock, String(existing.db_id), req.admin.name);
+    }
 
     db.prepare('DELETE FROM product_images WHERE product_id = ?').run(existing.db_id);
     const insImg = db.prepare(`
@@ -677,6 +754,38 @@ router.put('/products/:id', requireRole('super_admin', 'manager', 'editor'), (re
 
   logActivity({ admin: req.admin, action: 'UPDATE_PRODUCT', entityType: 'product', entityId: updated.db_id, details: `Updated "${updated.name}" (${inrText(updated.price)})`, ip: req.ip });
   res.json({ product: updated });
+});
+
+router.get('/products/:id/stock-movements', (req, res) => {
+  const existing = findProductByAnyId(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Product not found.' });
+  const movements = db.prepare(`
+    SELECT * FROM stock_movements WHERE product_id = ? ORDER BY id DESC LIMIT 100
+  `).all(existing.db_id);
+  res.json({ product: existing, movements });
+});
+
+router.post('/products/:id/stock-adjust', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const existing = findProductByAnyId(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Product not found.' });
+  const delta = parseInt(req.body?.delta, 10);
+  const reason = String(req.body?.reason || 'manual_adjustment').trim();
+  if (!Number.isFinite(delta) || delta === 0) {
+    return res.status(400).json({ error: 'Enter a non-zero quantity adjustment.' });
+  }
+  const prevStock = Number(existing.stock_qty ?? 0);
+  const nextStock = Math.max(0, prevStock + delta);
+
+  transaction(() => {
+    db.prepare(`UPDATE products SET stock_qty = ?, updated_at = datetime('now') WHERE id = ?`).run(nextStock, existing.db_id);
+    db.prepare(`
+      INSERT INTO stock_movements (product_id, product_name, sku, change_qty, previous_qty, new_qty, reason, reference_type, reference_id, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'admin_adjust', ?, ?)
+    `).run(existing.db_id, existing.name, existing.sku || '', nextStock - prevStock, prevStock, nextStock, reason, String(existing.db_id), req.admin.name);
+  });
+
+  logActivity({ admin: req.admin, action: 'ADJUST_STOCK', entityType: 'product', entityId: existing.db_id, details: `Stock ${prevStock} -> ${nextStock} (${reason})`, ip: req.ip });
+  res.json({ ok: true, product: findProductByAnyId(existing.db_id) });
 });
 
 router.patch('/products/:id/publish', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
@@ -852,8 +961,16 @@ router.post('/rates/manual', requireRole('super_admin', 'manager', 'editor'), (r
   );
 
   const rate = db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
-  logActivity({ admin: req.admin, action: 'UPDATE_RATES', entityType: 'metal_rates', entityId: rate.id, details: `Updated rates: 22K=${inrText(g22)}/g, Silver=${inrText(silver1g)}/g (product prices untouched)`, ip: req.ip });
-  res.status(201).json({ rate, history: getRateHistory(50) });
+  const prevCfg = getRateApiConfig();
+  const nextManualOverride = b.manual_override === false ? false : true;
+  const nextCfg = {
+    ...prevCfg,
+    manual_override: nextManualOverride,
+    last_manual_update_at: new Date().toISOString()
+  };
+  saveRateApiConfig(nextCfg);
+  logActivity({ admin: req.admin, action: 'UPDATE_RATES', entityType: 'metal_rates', entityId: rate.id, details: `Manual rate update: 22K=${inrText(g22)}/g, Silver=${inrText(silver1g)}/g (manual_override=${nextManualOverride})`, ip: req.ip });
+  res.status(201).json({ rate, config: nextCfg, history: getRateHistory(50) });
 });
 
 router.post('/rates/api-config', requireRole('super_admin', 'manager'), (req, res) => {
@@ -862,20 +979,24 @@ router.post('/rates/api-config', requireRole('super_admin', 'manager'), (req, re
     ...prev,
     api_enabled: req.body?.api_enabled !== undefined ? !!req.body.api_enabled : prev.api_enabled,
     auto_sync: req.body?.auto_sync !== undefined ? !!req.body.auto_sync : prev.auto_sync,
+    manual_override: req.body?.manual_override !== undefined ? !!req.body.manual_override : !!prev.manual_override,
     provider: String(req.body?.provider ?? prev.provider),
     gold_uplift_pct: req.body?.gold_uplift_pct !== undefined ? Number(req.body.gold_uplift_pct) : prev.gold_uplift_pct,
     silver_uplift_pct: req.body?.silver_uplift_pct !== undefined ? Number(req.body.silver_uplift_pct) : prev.silver_uplift_pct
   };
   saveRateApiConfig(nextCfg);
+  logActivity({ admin: req.admin, action: 'UPDATE_RATE_CONFIG', entityType: 'metal_rates', details: `API=${nextCfg.api_enabled}, AutoSync=${nextCfg.auto_sync}, ManualOverride=${nextCfg.manual_override}, Uplift=${nextCfg.gold_uplift_pct}%`, ip: req.ip });
   res.json({ config: nextCfg });
 });
 
 router.post('/rates/sync', requireRole('super_admin', 'manager', 'editor'), async (req, res) => {
-  const result = await syncLiveRatesFromApi(req.admin.name);
+  const force = req.body?.force !== false;
+  const result = await syncLiveRatesFromApi(req.admin.name, { force });
   if (!result.ok) {
-    return res.status(502).json({ error: result.error, config: getRateApiConfig() });
+    return res.status(result.skipped ? 409 : 502).json({ error: result.error, config: getRateApiConfig() });
   }
-  res.json({ ok: true, rate: result.rate, history: getRateHistory(50) });
+  logActivity({ admin: req.admin, action: 'SYNC_RATES_API', entityType: 'metal_rates', entityId: result.rate.id, details: `Synced live rates from API: 22K=${inrText(result.rate.gold_22k)}/g`, ip: req.ip });
+  res.json({ ok: true, rate: result.rate, config: getRateApiConfig(), history: getRateHistory(50) });
 });
 
 // ---- Order Management ----
@@ -921,51 +1042,213 @@ router.get('/orders/:id', (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
   if (!order) return res.status(404).json({ error: 'Order not found.' });
   const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(id);
+  const timeline = db.prepare('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id ASC').all(id);
   const customer = db.prepare('SELECT id, name, email, phone, address, created_at FROM customers WHERE id = ?').get(order.customer_id);
-  res.json({ order: { ...order, items }, customer });
+  res.json({ order: { ...order, items, timeline }, customer });
 });
 
-router.patch('/orders/:id', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+router.patch('/orders/:id', requireRole('super_admin', 'manager', 'editor'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const existing = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Order not found.' });
 
-  const allowedOrder = ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
-  const allowedPay = ['Pending', 'Paid', 'Failed', 'Refunded'];
+  const allowedOrder = [
+    'Pending', 'New', 'Confirmed', 'Processing', 'Packed',
+    'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned', 'Refunded'
+  ];
+  const allowedPay = ['Pending', 'Paid', 'Failed', 'Partially Refunded', 'Refunded'];
 
-  const nextStatus = req.body?.order_status || existing.order_status;
-  const nextPay = req.body?.payment_status || existing.payment_status;
-  const nextNotes = req.body?.notes !== undefined ? String(req.body.notes) : existing.notes;
+  const b = req.body || {};
+  const nextStatus = b.order_status || existing.order_status;
+  const nextPay = b.payment_status || existing.payment_status;
+  const nextNotes = b.notes !== undefined ? String(b.notes) : existing.notes;
+  const courierName = b.courier_name !== undefined ? String(b.courier_name).trim() : (existing.courier_name || '');
+  const trackingId = b.tracking_id !== undefined ? String(b.tracking_id).trim() : (existing.tracking_id || '');
+  const trackingUrl = b.tracking_url !== undefined ? String(b.tracking_url).trim() : (existing.tracking_url || '');
+  const returnStatus = b.return_status !== undefined ? String(b.return_status).trim() : (existing.return_status || '');
+  const returnReason = b.return_reason !== undefined ? String(b.return_reason).trim() : (existing.return_reason || '');
 
   if (!allowedOrder.includes(nextStatus)) return res.status(400).json({ error: 'Invalid order status.' });
   if (!allowedPay.includes(nextPay)) return res.status(400).json({ error: 'Invalid payment status.' });
 
+  // Prevent marking an unverified online Razorpay order as Paid manually without payment reference
+  if (
+    existing.payment_gateway === 'razorpay' &&
+    nextPay === 'Paid' &&
+    existing.payment_status !== 'Paid' &&
+    !existing.razorpay_payment_id &&
+    !b.razorpay_payment_id
+  ) {
+    return res.status(400).json({ error: 'Online Razorpay orders cannot be marked Paid until payment verification completes.' });
+  }
+
+  const shouldRestock =
+    !existing.restocked &&
+    (nextStatus === 'Cancelled' || nextStatus === 'Returned') &&
+    b.restock !== false;
+
   const updated = transaction(() => {
-    // Restore stock when transitioning into Cancelled for the first time
-    if (existing.order_status !== 'Cancelled' && nextStatus === 'Cancelled') {
+    let didRestock = Number(existing.restocked || 0);
+    if (shouldRestock) {
       const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(id);
       const restock = db.prepare(`
         UPDATE products SET stock_qty = stock_qty + ?, sales_count = MAX(0, sales_count - ?), updated_at = datetime('now')
         WHERE id = ?
       `);
+      const insMove = db.prepare(`
+        INSERT INTO stock_movements (product_id, product_name, sku, change_qty, previous_qty, new_qty, reason, reference_type, reference_id, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'order', ?, ?)
+      `);
       for (const it of items) {
-        if (it.product_id) restock.run(it.quantity, it.quantity, it.product_id);
+        if (!it.product_id) continue;
+        const pBefore = db.prepare('SELECT stock_qty, name, sku FROM products WHERE id = ?').get(it.product_id);
+        const prevQty = Number(pBefore?.stock_qty ?? 0);
+        restock.run(it.quantity, it.quantity, it.product_id);
+        insMove.run(
+          it.product_id,
+          pBefore?.name || '',
+          pBefore?.sku || '',
+          Number(it.quantity),
+          prevQty,
+          prevQty + Number(it.quantity),
+          nextStatus === 'Returned' ? 'order_returned_restock' : 'order_cancelled_restock',
+          String(id),
+          req.admin.name
+        );
       }
+      didRestock = 1;
     }
+
+    const shippedAt = nextStatus === 'Shipped' && !existing.shipped_at ? new Date().toISOString() : (existing.shipped_at || null);
+    const deliveredAt = nextStatus === 'Delivered' && !existing.delivered_at ? new Date().toISOString() : (existing.delivered_at || null);
+    const returnedAt = nextStatus === 'Returned' && !existing.returned_at ? new Date().toISOString() : (existing.returned_at || null);
 
     db.prepare(`
       UPDATE orders
-      SET order_status = ?, payment_status = ?, notes = ?, updated_at = datetime('now')
+      SET order_status = ?, payment_status = ?, notes = ?,
+          courier_name = ?, tracking_id = ?, tracking_url = ?,
+          shipped_at = ?, delivered_at = ?, returned_at = ?,
+          return_status = ?, return_reason = ?, restocked = ?,
+          updated_at = datetime('now')
       WHERE id = ?
-    `).run(nextStatus, nextPay, nextNotes, id);
+    `).run(
+      nextStatus, nextPay, nextNotes,
+      courierName, trackingId, trackingUrl,
+      shippedAt, deliveredAt, returnedAt,
+      nextStatus === 'Returned' && !returnStatus ? 'Returned' : returnStatus,
+      returnReason,
+      didRestock,
+      id
+    );
+
+    if (
+      nextStatus !== existing.order_status ||
+      nextPay !== existing.payment_status ||
+      trackingId !== (existing.tracking_id || '') ||
+      b.history_note
+    ) {
+      db.prepare(`
+        INSERT INTO order_status_history (order_id, status, note, changed_by)
+        VALUES (?, ?, ?, ?)
+      `).run(
+        id,
+        nextStatus,
+        String(b.history_note || b.notes || `${nextPay} — ${trackingId ? `Tracking: ${courierName} ${trackingId}` : `Updated by ${req.admin.name}`}`).trim(),
+        req.admin.name
+      );
+    }
 
     const ord = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
-    ord.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(id);
+    ord.items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(id);
+    ord.timeline = db.prepare('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id ASC').all(id);
     return ord;
   });
 
+  if (nextStatus !== existing.order_status && !b.skip_email) {
+    try {
+      await sendOrderLifecycleEmail(updated, updated.items, `status_${nextStatus}`, {
+        attachInvoice: nextStatus === 'Delivered'
+      });
+    } catch (emailErr) {
+      console.warn('Order status email warning:', emailErr.message);
+    }
+  }
+
   logActivity({ admin: req.admin, action: 'UPDATE_ORDER', entityType: 'order', entityId: id, details: `Order ${existing.order_number} -> Status: ${nextStatus}, Payment: ${nextPay}`, ip: req.ip });
   res.json({ order: updated });
+});
+
+router.get('/orders/:id/invoice.pdf', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  if (!order.invoice_number) {
+    const inv = generateNextInvoiceNumber(order.id);
+    db.prepare(`UPDATE orders SET invoice_number = ?, invoice_generated_at = datetime('now') WHERE id = ?`).run(inv, order.id);
+    order.invoice_number = inv;
+    order.invoice_generated_at = new Date().toISOString();
+  }
+
+  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(id);
+  const storeSettings = getStoreSettings();
+  try {
+    const pdfBuf = await generateInvoicePdfBuffer(order, items, storeSettings);
+    const fname = String(order.invoice_number || order.order_number).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${fname}.pdf"`);
+    res.send(pdfBuf);
+  } catch (err) {
+    console.error('Admin invoice PDF error:', err);
+    res.status(500).json({ error: 'Failed to generate invoice PDF.' });
+  }
+});
+
+router.get('/orders/:id/packing-slip.pdf', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(id);
+  const storeSettings = getStoreSettings();
+  try {
+    const pdfBuf = await generatePackingSlipPdfBuffer(order, items, storeSettings);
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${disposition}; filename="packing-slip-${order.order_number}.pdf"`);
+    res.send(pdfBuf);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to generate packing slip PDF.' });
+  }
+});
+
+router.post('/orders/invoices/bulk.pdf', async (req, res) => {
+  const ids = Array.isArray(req.body?.order_ids) ? req.body.order_ids.map(Number).filter(Boolean) : [];
+  if (!ids.length) return res.status(400).json({ error: 'Select at least one order for bulk invoice export.' });
+
+  const ordersWithItems = [];
+  for (const oid of ids.slice(0, 100)) {
+    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(oid);
+    if (!order) continue;
+    if (!order.invoice_number) {
+      const inv = generateNextInvoiceNumber(order.id);
+      db.prepare(`UPDATE orders SET invoice_number = ?, invoice_generated_at = datetime('now') WHERE id = ?`).run(inv, order.id);
+      order.invoice_number = inv;
+      order.invoice_generated_at = new Date().toISOString();
+    }
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(order.id);
+    ordersWithItems.push({ order, items });
+  }
+  if (!ordersWithItems.length) return res.status(404).json({ error: 'No matching orders found.' });
+
+  try {
+    const pdfBuf = await generateBulkInvoicesPdfBuffer(ordersWithItems, getStoreSettings());
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="shreedevi-invoices-${new Date().toISOString().slice(0, 10)}.pdf"`);
+    res.send(pdfBuf);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to generate bulk invoice PDF.' });
+  }
 });
 
 // ---- Customer Management ----
@@ -1549,6 +1832,10 @@ router.get('/backup/export', requireRole('super_admin', 'manager'), (req, res) =
       curated_collections: db.prepare('SELECT * FROM curated_collections ORDER BY id ASC').all(),
       curated_collection_products: db.prepare('SELECT * FROM curated_collection_products ORDER BY collection_id ASC, sort_order ASC').all(),
       payments: db.prepare('SELECT * FROM payments ORDER BY id ASC').all(),
+      coupons: db.prepare('SELECT * FROM coupons ORDER BY id ASC').all(),
+      showrooms: db.prepare('SELECT * FROM showrooms ORDER BY id ASC').all(),
+      order_status_history: db.prepare('SELECT * FROM order_status_history ORDER BY id ASC').all(),
+      stock_movements: db.prepare('SELECT * FROM stock_movements ORDER BY id ASC').all(),
       custom_pages: db.prepare('SELECT * FROM custom_pages ORDER BY id ASC').all(),
       media_files: db.prepare('SELECT * FROM media_files ORDER BY id ASC').all(),
       enquiries: db.prepare('SELECT * FROM enquiries ORDER BY id ASC').all()
@@ -1826,6 +2113,406 @@ router.patch('/users/:id', requireRole('super_admin'), (req, res) => {
   const isActive = req.body?.is_active !== undefined ? (req.body.is_active ? 1 : 0) : existing.is_active;
   db.prepare('UPDATE admins SET role = ?, is_active = ? WHERE id = ?').run(role, isActive, id);
   res.json({ user: db.prepare('SELECT id, name, email, role, is_active, last_login_at, created_at FROM admins WHERE id = ?').get(id) });
+});
+
+// ---- Coupons & Offers Management ----
+router.get('/coupons', (req, res) => {
+  const coupons = db.prepare('SELECT * FROM coupons ORDER BY id DESC').all().map(c => {
+    let catIds = [];
+    let prodIds = [];
+    try { catIds = JSON.parse(c.category_ids_json || '[]'); } catch {}
+    try { prodIds = JSON.parse(c.product_ids_json || '[]'); } catch {}
+    const appliesTo = prodIds.length ? 'products' : catIds.length ? 'categories' : 'all';
+    const targetIds = prodIds.length ? prodIds : catIds;
+    return {
+      ...c,
+      is_active: !!c.is_active,
+      min_order_amount: Number(c.min_order_value || 0),
+      applies_to: appliesTo,
+      target_ids: targetIds
+    };
+  });
+  res.json({ coupons });
+});
+
+router.post('/coupons', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const b = req.body || {};
+  const code = String(b.code || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!code || code.length < 3) return res.status(400).json({ error: 'Coupon code (min 3 characters) is required.' });
+  const discountType = b.discount_type === 'fixed' ? 'fixed' : 'percent';
+  const discountValue = Math.max(0, Number(b.discount_value) || 0);
+  if (discountValue <= 0) return res.status(400).json({ error: 'Discount value must be greater than zero.' });
+  if (discountType === 'percent' && discountValue > 100) return res.status(400).json({ error: 'Percent discount cannot exceed 100%.' });
+
+  const appliesTo = ['all', 'categories', 'products'].includes(b.applies_to) ? b.applies_to : 'all';
+  const targetIds = Array.isArray(b.target_ids) ? b.target_ids.map(Number).filter(Boolean) : [];
+  const catIdsJson = appliesTo === 'categories' ? JSON.stringify(targetIds) : JSON.stringify(Array.isArray(b.category_ids) ? b.category_ids.map(Number).filter(Boolean) : []);
+  const prodIdsJson = appliesTo === 'products' ? JSON.stringify(targetIds) : JSON.stringify(Array.isArray(b.product_ids) ? b.product_ids.map(Number).filter(Boolean) : []);
+
+  try {
+    const info = db.prepare(`
+      INSERT INTO coupons (
+        code, description, discount_type, discount_value, max_discount, min_order_value,
+        usage_limit, category_ids_json, product_ids_json, starts_at, expires_at, is_active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      code,
+      String(b.description || b.title || '').trim(),
+      discountType,
+      discountValue,
+      Math.max(0, Number(b.max_discount) || 0),
+      Math.max(0, Number(b.min_order_amount ?? b.min_order_value) || 0),
+      b.usage_limit ? Math.max(1, parseInt(b.usage_limit, 10)) : 0,
+      catIdsJson,
+      prodIdsJson,
+      String(b.starts_at || '').trim(),
+      String(b.expires_at || '').trim(),
+      b.is_active === false ? 0 : 1
+    );
+    const coupon = db.prepare('SELECT * FROM coupons WHERE id = ?').get(Number(info.lastInsertRowid));
+    logActivity({ admin: req.admin, action: 'CREATE_COUPON', entityType: 'coupon', entityId: coupon.id, details: `Created coupon ${code}`, ip: req.ip });
+    res.status(201).json({ coupon });
+  } catch (err) {
+    if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: `Coupon "${code}" already exists.` });
+    throw err;
+  }
+});
+
+router.put('/coupons/:id', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM coupons WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Coupon not found.' });
+
+  const b = req.body || {};
+  const code = String(b.code ?? existing.code).trim().toUpperCase().replace(/\s+/g, '');
+  const discountType = b.discount_type ? (b.discount_type === 'fixed' ? 'fixed' : 'percent') : existing.discount_type;
+  const discountValue = b.discount_value !== undefined ? Math.max(0, Number(b.discount_value) || 0) : Number(existing.discount_value);
+  const appliesTo = b.applies_to && ['all', 'categories', 'products'].includes(b.applies_to) ? b.applies_to : null;
+  const targetIds = Array.isArray(b.target_ids) ? b.target_ids.map(Number).filter(Boolean) : null;
+  const catIdsJson = appliesTo === 'categories' && targetIds ? JSON.stringify(targetIds) : (appliesTo === 'all' ? '[]' : existing.category_ids_json);
+  const prodIdsJson = appliesTo === 'products' && targetIds ? JSON.stringify(targetIds) : (appliesTo === 'all' ? '[]' : existing.product_ids_json);
+
+  try {
+    db.prepare(`
+      UPDATE coupons SET
+        code = ?, description = ?, discount_type = ?, discount_value = ?, max_discount = ?,
+        min_order_value = ?, usage_limit = ?, category_ids_json = ?, product_ids_json = ?,
+        starts_at = ?, expires_at = ?, is_active = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      code,
+      String(b.description ?? b.title ?? existing.description).trim(),
+      discountType,
+      discountValue,
+      b.max_discount !== undefined ? Math.max(0, Number(b.max_discount) || 0) : existing.max_discount,
+      (b.min_order_amount !== undefined || b.min_order_value !== undefined) ? Math.max(0, Number(b.min_order_amount ?? b.min_order_value) || 0) : existing.min_order_value,
+      b.usage_limit !== undefined ? (b.usage_limit ? parseInt(b.usage_limit, 10) : 0) : existing.usage_limit,
+      catIdsJson,
+      prodIdsJson,
+      b.starts_at !== undefined ? String(b.starts_at || '').trim() : existing.starts_at,
+      b.expires_at !== undefined ? String(b.expires_at || '').trim() : existing.expires_at,
+      b.is_active !== undefined ? (b.is_active ? 1 : 0) : existing.is_active,
+      id
+    );
+    const coupon = db.prepare('SELECT * FROM coupons WHERE id = ?').get(id);
+    res.json({ coupon });
+  } catch (err) {
+    if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Coupon code already exists.' });
+    throw err;
+  }
+});
+
+router.delete('/coupons/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  db.prepare('DELETE FROM coupons WHERE id = ?').run(id);
+  logActivity({ admin: req.admin, action: 'DELETE_COUPON', entityType: 'coupon', entityId: id, details: `Deleted coupon #${id}`, ip: req.ip });
+  res.json({ ok: true });
+});
+
+// ---- Showroom & Google Maps Management ----
+router.get('/showrooms', (req, res) => {
+  res.json({ showrooms: getShowrooms({ activeOnly: false }) });
+});
+
+router.post('/showrooms', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  const address = String(b.address || '').trim();
+  if (!name || !address) return res.status(400).json({ error: 'Showroom name and address are required.' });
+  const maxOrder = db.prepare('SELECT COALESCE(MAX(display_order), 0) AS m FROM showrooms').get().m;
+
+  const info = db.prepare(`
+    INSERT INTO showrooms (name, address, phone, email, hours, maps_url, embed_url, directions_url, is_primary, is_active, display_order)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    name,
+    address,
+    String(b.phone || '').trim(),
+    String(b.email || '').trim(),
+    String(b.hours || 'Mon – Sun: 10:00 AM – 8:30 PM').trim(),
+    String(b.maps_url || '').trim(),
+    String(b.embed_url || '').trim(),
+    String(b.directions_url || '').trim(),
+    b.is_primary ? 1 : 0,
+    b.is_active === false ? 0 : 1,
+    b.display_order !== undefined ? parseInt(b.display_order, 10) || 0 : maxOrder + 1
+  );
+  const showroom = db.prepare('SELECT * FROM showrooms WHERE id = ?').get(Number(info.lastInsertRowid));
+  logActivity({ admin: req.admin, action: 'CREATE_SHOWROOM', entityType: 'showroom', entityId: showroom.id, details: `Added showroom "${name}"`, ip: req.ip });
+  res.status(201).json({ showroom });
+});
+
+router.put('/showrooms/:id', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM showrooms WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Showroom not found.' });
+  const b = req.body || {};
+
+  db.prepare(`
+    UPDATE showrooms SET
+      name = ?, address = ?, phone = ?, email = ?, hours = ?,
+      maps_url = ?, embed_url = ?, directions_url = ?,
+      is_primary = ?, is_active = ?, display_order = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(
+    String(b.name ?? existing.name).trim(),
+    String(b.address ?? existing.address).trim(),
+    String(b.phone ?? existing.phone).trim(),
+    String(b.email ?? existing.email).trim(),
+    String(b.hours ?? existing.hours).trim(),
+    String(b.maps_url ?? existing.maps_url).trim(),
+    String(b.embed_url ?? existing.embed_url).trim(),
+    String(b.directions_url ?? existing.directions_url).trim(),
+    b.is_primary !== undefined ? (b.is_primary ? 1 : 0) : existing.is_primary,
+    b.is_active !== undefined ? (b.is_active ? 1 : 0) : existing.is_active,
+    b.display_order !== undefined ? parseInt(b.display_order, 10) || 0 : existing.display_order,
+    id
+  );
+  const showroom = db.prepare('SELECT * FROM showrooms WHERE id = ?').get(id);
+  res.json({ showroom });
+});
+
+router.delete('/showrooms/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  db.prepare('DELETE FROM showrooms WHERE id = ?').run(id);
+  res.json({ ok: true });
+});
+
+// ---- Comprehensive Business Reports ----
+function buildReportsData(query = {}) {
+  const from = query.from ? String(query.from).slice(0, 10) : '';
+  const to = query.to ? String(query.to).slice(0, 10) : '';
+  const groupBy = ['daily', 'weekly', 'monthly', 'yearly'].includes(query.group_by) ? query.group_by : 'daily';
+
+  const dateWhere = [];
+  const params = [];
+  if (from) { dateWhere.push("date(o.created_at, 'localtime') >= date(?)"); params.push(from); }
+  if (to) { dateWhere.push("date(o.created_at, 'localtime') <= date(?)"); params.push(to); }
+  const whereSql = dateWhere.length ? 'WHERE ' + dateWhere.join(' AND ') : '';
+
+  const groupExpr = groupBy === 'yearly'
+    ? "strftime('%Y', o.created_at, 'localtime')"
+    : groupBy === 'monthly'
+      ? "strftime('%Y-%m', o.created_at, 'localtime')"
+      : groupBy === 'weekly'
+        ? "strftime('%Y-W%W', o.created_at, 'localtime')"
+        : "date(o.created_at, 'localtime')";
+
+  const summary = db.prepare(`
+    SELECT
+      COUNT(*) AS total_orders,
+      COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.subtotal ELSE 0 END), 0) AS gross_sales,
+      COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.discount_amount ELSE 0 END), 0) AS total_discounts,
+      COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.shipping_amount ELSE 0 END), 0) AS total_shipping,
+      COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.gst_amount ELSE 0 END), 0) AS total_gst,
+      COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.total_amount ELSE 0 END), 0) AS net_revenue,
+      COALESCE(SUM(o.refund_amount), 0) AS total_refunded,
+      COUNT(CASE WHEN o.order_status IN ('Cancelled','Returned','Refunded') THEN 1 END) AS cancelled_or_returned_count
+    FROM orders o
+    ${whereSql}
+  `).get(...params);
+
+  const salesSeries = db.prepare(`
+    SELECT ${groupExpr} AS period,
+           COUNT(*) AS order_count,
+           COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.total_amount ELSE 0 END), 0) AS revenue,
+           COALESCE(SUM(CASE WHEN o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN o.gst_amount ELSE 0 END), 0) AS gst_amount,
+           COALESCE(SUM(o.refund_amount), 0) AS refund_amount
+    FROM orders o
+    ${whereSql}
+    GROUP BY period
+    ORDER BY period DESC
+    LIMIT 60
+  `).all(...params);
+
+  const productReport = db.prepare(`
+    SELECT COALESCE(p.id, 0) AS product_id, oi.product_name, oi.sku,
+           COALESCE(SUM(oi.quantity), 0) AS units_sold,
+           COALESCE(SUM(oi.line_total), 0) AS revenue,
+           MAX(COALESCE(p.stock_qty, 0)) AS stock_qty
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    LEFT JOIN products p ON p.id = oi.product_id
+    ${whereSql ? whereSql + " AND o.order_status NOT IN ('Cancelled','Returned','Refunded')" : "WHERE o.order_status NOT IN ('Cancelled','Returned','Refunded')"}
+    GROUP BY oi.product_id, oi.product_name, oi.sku
+    ORDER BY revenue DESC, units_sold DESC
+    LIMIT 50
+  `).all(...params);
+
+  const categoryReport = db.prepare(`
+    SELECT c.id AS category_id, c.name AS category_name,
+           COUNT(DISTINCT p.id) AS product_count,
+           COALESCE(SUM(CASE WHEN o.id IS NOT NULL AND o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN oi.quantity ELSE 0 END), 0) AS units_sold,
+           COALESCE(SUM(CASE WHEN o.id IS NOT NULL AND o.order_status NOT IN ('Cancelled','Returned','Refunded') THEN oi.line_total ELSE 0 END), 0) AS revenue
+    FROM categories c
+    LEFT JOIN products p ON p.category_id = c.id
+    LEFT JOIN order_items oi ON oi.product_id = p.id
+    LEFT JOIN orders o ON o.id = oi.order_id
+    GROUP BY c.id
+    ORDER BY revenue DESC, c.display_order ASC
+  `).all();
+
+  const paymentReport = db.prepare(`
+    SELECT payment_method, payment_status, COUNT(*) AS count, COALESCE(SUM(total_amount), 0) AS amount, COALESCE(SUM(refund_amount), 0) AS refunded
+    FROM orders o
+    ${whereSql}
+    GROUP BY payment_method, payment_status
+    ORDER BY amount DESC
+  `).all(...params);
+
+  const inventoryReport = getProducts().map(p => ({
+    id: p.db_id,
+    sku: p.sku,
+    name: p.name,
+    category_name: p.category_name,
+    stock_qty: p.stock_qty,
+    low_stock_threshold: p.low_stock_threshold,
+    unit_price: p.price,
+    stock_value: Math.round(p.price * p.stock_qty),
+    is_low_stock: p.stock_qty <= p.low_stock_threshold
+  }));
+
+  const refundReport = db.prepare(`
+    SELECT id, order_number, customer_name, total_amount, refund_amount, refund_status, order_status, payment_status, updated_at
+    FROM orders
+    WHERE refund_amount > 0 OR order_status IN ('Cancelled', 'Returned', 'Refunded') OR payment_status IN ('Refunded', 'Partially Refunded')
+    ORDER BY id DESC
+    LIMIT 50
+  `).all();
+
+  return { summary, group_by: groupBy, sales_series: salesSeries, products: productReport, categories: categoryReport, payments: paymentReport, inventory: inventoryReport, refunds: refundReport };
+}
+
+router.get('/reports', (req, res) => {
+  res.json(buildReportsData(req.query));
+});
+
+router.get('/reports/export.csv', (req, res) => {
+  const data = buildReportsData(req.query);
+  const type = String(req.query.type || 'sales');
+  const csvEsc = v => {
+    const s = String(v ?? '');
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  let headers = [];
+  let rows = [];
+  if (type === 'products') {
+    headers = ['SKU', 'Product', 'Units_Sold', 'Revenue_INR', 'Stock_Qty'];
+    rows = data.products.map(p => [p.sku, p.product_name, p.units_sold, p.revenue, p.stock_qty]);
+  } else if (type === 'inventory') {
+    headers = ['SKU', 'Product', 'Category', 'Stock_Qty', 'Threshold', 'Unit_Price', 'Stock_Value'];
+    rows = data.inventory.map(i => [i.sku, i.name, i.category_name, i.stock_qty, i.low_stock_threshold, i.unit_price, i.stock_value]);
+  } else if (type === 'categories') {
+    headers = ['Category', 'Products', 'Units_Sold', 'Revenue_INR'];
+    rows = data.categories.map(c => [c.category_name, c.product_count, c.units_sold, c.revenue]);
+  } else {
+    headers = ['Period', 'Orders', 'Net_Revenue_INR', 'GST_INR', 'Refunded_INR'];
+    rows = data.sales_series.map(s => [s.period, s.order_count, s.revenue, s.gst_amount, s.refund_amount]);
+  }
+  const csv = [headers.join(','), ...rows.map(r => r.map(csvEsc).join(','))].join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="shreedevi-${type}-report.csv"`);
+  res.send(csv);
+});
+
+router.get('/reports/export.pdf', async (req, res) => {
+  const data = buildReportsData(req.query);
+  const type = String(req.query.type || 'sales');
+  const storeSettings = getStoreSettings();
+  const s = data.summary || {};
+
+  let columns = ['Period', 'Orders', 'Net Revenue', 'GST', 'Refunded'];
+  let rows = data.sales_series.map(r => [r.period, r.order_count, `Rs. ${Number(r.revenue).toLocaleString('en-IN')}`, `Rs. ${Number(r.gst_amount).toLocaleString('en-IN')}`, `Rs. ${Number(r.refund_amount).toLocaleString('en-IN')}`]);
+  if (type === 'products') {
+    columns = ['SKU', 'Product Name', 'Sold', 'Revenue', 'Stock'];
+    rows = data.products.map(p => [p.sku || '-', p.product_name, p.units_sold, `Rs. ${Number(p.revenue).toLocaleString('en-IN')}`, p.stock_qty]);
+  } else if (type === 'inventory') {
+    columns = ['SKU', 'Product', 'Category', 'Stock', 'Value'];
+    rows = data.inventory.map(i => [i.sku || '-', i.name, i.category_name, i.stock_qty, `Rs. ${Number(i.stock_value).toLocaleString('en-IN')}`]);
+  }
+
+  try {
+    const pdfBuf = await generateReportPdfBuffer({
+      title: `Shree Devi Jewellers — ${type.toUpperCase()} REPORT`,
+      subtitle: `Range: ${req.query.from || 'All Time'} to ${req.query.to || 'Present'} (${data.group_by})`,
+      summaryPairs: [
+        ['Total Orders', String(s.total_orders || 0)],
+        ['Net Revenue', `Rs. ${Number(s.net_revenue || 0).toLocaleString('en-IN')}`],
+        ['Total GST Collected', `Rs. ${Number(s.total_gst || 0).toLocaleString('en-IN')}`],
+        ['Total Discounts', `Rs. ${Number(s.total_discounts || 0).toLocaleString('en-IN')}`],
+        ['Total Refunded', `Rs. ${Number(s.total_refunded || 0).toLocaleString('en-IN')}`]
+      ],
+      columns,
+      rows
+    }, storeSettings);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="shreedevi-${type}-report.pdf"`);
+    res.send(pdfBuf);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to export PDF report.' });
+  }
+});
+
+// ---- Store & Email Settings ----
+router.get('/settings', (req, res) => {
+  res.json({
+    store_settings: getStoreSettings(),
+    email_settings: getEmailSettings()
+  });
+});
+
+router.put('/settings', requireRole('super_admin', 'manager'), (req, res) => {
+  const b = req.body || {};
+  if (b.store_settings && typeof b.store_settings === 'object') {
+    const nextStore = { ...getStoreSettings(), ...b.store_settings };
+    setWebsiteContent('store_settings', nextStore);
+  }
+  if (b.email_settings && typeof b.email_settings === 'object') {
+    const nextEmail = { ...getEmailSettings(), ...b.email_settings };
+    delete nextEmail.api_key_configured;
+    setWebsiteContent('email_settings', nextEmail);
+  }
+  logActivity({ admin: req.admin, action: 'UPDATE_SETTINGS', entityType: 'settings', details: 'Updated store, GST/invoice, shipping or email settings', ip: req.ip });
+  res.json({ store_settings: getStoreSettings(), email_settings: getEmailSettings() });
+});
+
+router.post('/settings/test-email', requireRole('super_admin', 'manager'), async (req, res) => {
+  const to = String(req.body?.to || getEmailSettings().business_email || '').trim();
+  const result = await sendEmail({
+    to,
+    subject: 'Shree Devi Jewellers — Resend Email Test',
+    html: '<p>This is a live test email from your <strong>Shree Devi Jewellers</strong> Admin Dashboard via Resend API.</p>',
+    eventType: 'test_email'
+  });
+  if (!result.sent) {
+    return res.status(result.skipped ? 400 : 502).json({ ok: false, error: result.reason || result.error || 'Email test failed.' });
+  }
+  res.json({ ok: true, id: result.id });
+});
+
+router.get('/email-logs', (req, res) => {
+  const logs = db.prepare('SELECT * FROM email_logs ORDER BY id DESC LIMIT 100').all();
+  res.json({ logs });
 });
 
 module.exports = router;
