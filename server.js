@@ -1,0 +1,77 @@
+require('dotenv').config();
+const path = require('path');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const helmet = require('helmet');
+
+const { seedDatabase } = require('./db/seed');
+const { getRateApiConfig, syncLiveRatesFromApi } = require('./services/ratesService');
+const publicRoutes = require('./routes/public');
+const adminRoutes = require('./routes/admin');
+
+seedDatabase();
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+
+app.set('trust proxy', 1);
+
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false
+}));
+app.use(cookieParser());
+app.use(express.json({
+  limit: '5mb',
+  verify(req, _res, buf) {
+    req.rawBody = buf;
+  }
+}));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+// Static assets: extracted theme images/videos, uploaded media, and admin dashboard assets
+app.use('/uploads', express.static(path.resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads')));
+app.use('/images', express.static(path.resolve(process.cwd(), 'public/images')));
+app.use('/videos', express.static(path.resolve(process.cwd(), 'public/videos')));
+app.use('/admin', express.static(path.resolve(process.cwd(), 'public/admin')));
+
+// API Routes
+app.use('/api', publicRoutes);
+app.use('/api/admin', adminRoutes);
+
+// Admin SPA Route
+app.get(['/admin', '/admin/*'], (req, res) => {
+  res.sendFile(path.resolve(process.cwd(), 'public/admin/index.html'));
+});
+
+// Storefront Root
+app.get('/', (req, res) => {
+  res.sendFile(path.resolve(process.cwd(), 'index.html'));
+});
+
+// Global error handler
+app.use((err, req, res, next) => {
+  console.error('Unhandled error:', err);
+  res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
+});
+
+app.listen(PORT, () => {
+  console.log(`Shree Devi Jewellers server running at http://localhost:${PORT}`);
+  console.log(`Admin Dashboard available at http://localhost:${PORT}/admin`);
+
+  if (process.env.RATE_API_ENABLED !== 'false') {
+    const intervalMs = Math.max(60000, Number(process.env.RATE_API_INTERVAL_MS) || 300000);
+    const runSync = async () => {
+      try {
+        const cfg = getRateApiConfig();
+        if (cfg.api_enabled && cfg.auto_sync) {
+          await syncLiveRatesFromApi('Auto Sync');
+        }
+      } catch (e) {
+        console.warn('Background rate sync skipped:', e.message);
+      }
+    };
+    setTimeout(runSync, 4000);
+    setInterval(runSync, intervalMs);
+  }
+});

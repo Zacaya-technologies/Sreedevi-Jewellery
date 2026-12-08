@@ -1,0 +1,148 @@
+const { db } = require('../db/database');
+
+const OZ_TO_GRAM = 31.1034768;
+
+function getRateApiConfig() {
+  const row = db.prepare("SELECT value_json FROM website_content WHERE key = 'rate_api_config'").get();
+  if (!row) {
+    return {
+      api_enabled: true,
+      auto_sync: true,
+      provider: 'gold-api + fawazahmed0-currency-api',
+      gold_uplift_pct: 15.3,
+      silver_uplift_pct: 18.6,
+      last_api_error: ''
+    };
+  }
+  try {
+    return JSON.parse(row.value_json);
+  } catch {
+    return { api_enabled: true, auto_sync: true, gold_uplift_pct: 15.3, silver_uplift_pct: 18.6 };
+  }
+}
+
+function saveRateApiConfig(cfg) {
+  db.prepare(`
+    INSERT INTO website_content (key, value_json, updated_at)
+    VALUES ('rate_api_config', ?, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')
+  `).run(JSON.stringify(cfg));
+}
+
+function getLatestRate() {
+  return db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get() || null;
+}
+
+function getRateHistory(limit = 50) {
+  return db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT ?').all(limit);
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { signal: ac.signal, headers: { Accept: 'application/json' } });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function median(arr) {
+  const s = arr.slice().sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync') {
+  const cfg = getRateApiConfig();
+  if (!cfg.api_enabled) {
+    return { ok: false, error: 'Automatic rate API integration is disabled in settings.' };
+  }
+
+  const sources = [
+    async () => {
+      const [au, ag, fx] = await Promise.all([
+        fetchJsonWithTimeout('https://api.gold-api.com/price/XAU'),
+        fetchJsonWithTimeout('https://api.gold-api.com/price/XAG'),
+        fetchJsonWithTimeout('https://open.er-api.com/v6/latest/USD')
+      ]);
+      const inrPerUsd = fx?.rates?.INR;
+      return [Number(au.price) * inrPerUsd / OZ_TO_GRAM, Number(ag.price) * inrPerUsd / OZ_TO_GRAM];
+    },
+    async () => {
+      const [au, ag] = await Promise.all([
+        fetchJsonWithTimeout('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json'),
+        fetchJsonWithTimeout('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json')
+      ]);
+      return [Number(au?.xau?.inr) / OZ_TO_GRAM, Number(ag?.xag?.inr) / OZ_TO_GRAM];
+    },
+    async () => {
+      const [au, ag] = await Promise.all([
+        fetchJsonWithTimeout('https://latest.currency-api.pages.dev/v1/currencies/xau.json'),
+        fetchJsonWithTimeout('https://latest.currency-api.pages.dev/v1/currencies/xag.json')
+      ]);
+      return [Number(au?.xau?.inr) / OZ_TO_GRAM, Number(ag?.xag?.inr) / OZ_TO_GRAM];
+    }
+  ];
+
+  const settled = await Promise.allSettled(sources.map(fn => fn()));
+  const valid = settled
+    .filter(r => r.status === 'fulfilled' && Array.isArray(r.value))
+    .map(r => r.value)
+    .filter(([au, ag]) => au > 2000 && au < 100000 && ag > 20 && ag < 5000);
+
+  if (!valid.length) {
+    const errMsg = 'External market rate APIs are currently unreachable. Manual rate remains active.';
+    saveRateApiConfig({ ...cfg, last_api_error: errMsg, last_attempt_at: new Date().toISOString() });
+    return { ok: false, error: errMsg };
+  }
+
+  const ma = median(valid.map(x => x[0]));
+  const ms = median(valid.map(x => x[1]));
+  const filtered = valid.filter(x => Math.abs(x[0] / ma - 1) < 0.025 && Math.abs(x[1] / ms - 1) < 0.05);
+  const pool = filtered.length ? filtered : valid;
+
+  const spotAu = median(pool.map(x => x[0]));
+  const spotAg = median(pool.map(x => x[1]));
+
+  const latest = getLatestRate();
+  const goldUplift = Number(cfg.gold_uplift_pct ?? latest?.gold_uplift_pct ?? 15.3);
+  const silverUplift = Number(cfg.silver_uplift_pct ?? latest?.silver_uplift_pct ?? 18.6);
+
+  const gold24 = Math.round(spotAu * (1 + goldUplift / 100));
+  const gold22 = Math.round(gold24 * (22 / 24));
+  const gold18 = Math.round(gold24 * 0.75);
+  const gold14 = Math.round(gold24 * (14 / 24));
+  const gold9 = Math.round(gold24 * (9 / 24));
+  const silver1g = Math.round(spotAg * (1 + silverUplift / 100) * 10) / 10;
+  const goldCoin1g = latest?.gold_coin_1g ? Math.round(gold24 + (latest.gold_coin_1g - latest.gold_24k)) : gold24 + 110;
+  const silverCoin1g = latest?.silver_coin_1g ? Math.round((silver1g + (latest.silver_coin_1g - latest.silver_1g)) * 10) / 10 : Math.round((silver1g + 10) * 10) / 10;
+
+  const info = db.prepare(`
+    INSERT INTO metal_rates (
+      gold_24k, gold_22k, gold_18k, gold_14k, gold_9k,
+      silver_1g, gold_coin_1g, silver_coin_1g,
+      gold_uplift_pct, silver_uplift_pct, source, notes, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api', ?, ?)
+  `).run(
+    gold24, gold22, gold18, gold14, gold9,
+    silver1g, Math.max(gold24, goldCoin1g), Math.max(silver1g, silverCoin1g),
+    goldUplift, silverUplift,
+    `Synced from live international spot (${pool.length} source${pool.length > 1 ? 's' : ''})`,
+    triggeredBy
+  );
+
+  saveRateApiConfig({ ...cfg, last_api_error: '', last_sync_at: new Date().toISOString() });
+  const rate = db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
+  return { ok: true, rate };
+}
+
+module.exports = {
+  getRateApiConfig,
+  saveRateApiConfig,
+  getLatestRate,
+  getRateHistory,
+  syncLiveRatesFromApi
+};

@@ -1,0 +1,390 @@
+const { db } = require('../db/database');
+const { getLatestRate, getRateApiConfig } = require('./ratesService');
+const { getPublicRazorpayInfo } = require('./razorpayService');
+
+function getAllWebsiteContent() {
+  const rows = db.prepare('SELECT key, value_json FROM website_content').all();
+  const out = {};
+  for (const r of rows) {
+    try {
+      out[r.key] = JSON.parse(r.value_json);
+    } catch {
+      out[r.key] = r.value_json;
+    }
+  }
+  return out;
+}
+
+function setWebsiteContent(key, value) {
+  db.prepare(`
+    INSERT INTO website_content (key, value_json, updated_at)
+    VALUES (?, ?, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')
+  `).run(key, JSON.stringify(value));
+}
+
+function formatProductRow(row, imageRows) {
+  const imgs = (imageRows || []).map(im => im.image_url);
+  if (row.featured_image && !imgs.includes(row.featured_image)) {
+    imgs.unshift(row.featured_image);
+  }
+  if (!imgs.length) imgs.push('images/product-pending.jpg');
+
+  let meta = {};
+  try {
+    meta = JSON.parse(row.meta_json || '{}');
+  } catch {
+    meta = {};
+  }
+
+  return {
+    db_id: row.id,
+    id: row.legacy_id || String(row.id),
+    legacy_id: row.legacy_id || null,
+    sku: row.sku || '',
+    name: row.name,
+    description: row.description || '',
+    desc: row.description || '',
+    category_id: row.category_id,
+    category_name: row.category_name,
+    cat: row.category_name,
+    collection_name: row.collection_name || '',
+    coll: row.collection_name || '',
+    price: Number(row.price) || 0,
+    mrp: Number(row.mrp) || 0,
+    weight_grams: row.weight_grams === null || row.weight_grams === undefined ? null : Number(row.weight_grams),
+    wt: row.weight_grams === null || row.weight_grams === undefined ? '' : Number(row.weight_grams),
+    purity: row.purity || '',
+    stock_qty: Number(row.stock_qty ?? 0),
+    is_featured: !!row.is_featured,
+    feat: !!row.is_featured,
+    is_published: !!row.is_published,
+    featured_image: row.featured_image || imgs[0],
+    imgs,
+    meta,
+    sales_count: Number(row.sales_count || 0),
+    created_at: row.created_at,
+    updated_at: row.updated_at
+  };
+}
+
+function getProducts(opts = {}) {
+  const {
+    publishedOnly = false,
+    categoryId = null,
+    categoryName = null,
+    collection = null,
+    search = null,
+    publishedFilter = null
+  } = opts;
+
+  const where = [];
+  const params = [];
+
+  if (publishedOnly) {
+    where.push('p.is_published = 1 AND c.is_active = 1');
+  } else if (publishedFilter === 'published') {
+    where.push('p.is_published = 1');
+  } else if (publishedFilter === 'draft') {
+    where.push('p.is_published = 0');
+  }
+
+  if (categoryId) {
+    where.push('p.category_id = ?');
+    params.push(Number(categoryId));
+  }
+  if (categoryName) {
+    where.push('c.name = ?');
+    params.push(categoryName);
+  }
+  if (collection) {
+    where.push('p.collection_name = ?');
+    params.push(collection);
+  }
+  if (search) {
+    where.push('(p.name LIKE ? OR p.sku LIKE ? OR p.description LIKE ? OR p.collection_name LIKE ? OR c.name LIKE ?)');
+    const q = `%${search.trim()}%`;
+    params.push(q, q, q, q, q);
+  }
+
+  const sql = `
+    SELECT p.*, c.name AS category_name
+    FROM products p
+    JOIN categories c ON c.id = p.category_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY p.id ASC
+  `;
+  const rows = db.prepare(sql).all(...params);
+  if (!rows.length) return [];
+
+  const imgRows = db.prepare(`
+    SELECT * FROM product_images ORDER BY product_id ASC, is_featured DESC, sort_order ASC, id ASC
+  `).all();
+
+  const imgMap = new Map();
+  for (const im of imgRows) {
+    if (!imgMap.has(im.product_id)) imgMap.set(im.product_id, []);
+    imgMap.get(im.product_id).push(im);
+  }
+
+  return rows.map(r => formatProductRow(r, imgMap.get(r.id)));
+}
+
+function findProductByAnyId(idOrLegacy) {
+  const str = String(idOrLegacy || '').trim();
+  if (!str) return null;
+  const row = db.prepare(`
+    SELECT p.*, c.name AS category_name
+    FROM products p
+    JOIN categories c ON c.id = p.category_id
+    WHERE p.legacy_id = ? OR CAST(p.id AS TEXT) = ?
+    LIMIT 1
+  `).get(str, str);
+  if (!row) return null;
+  const imgs = db.prepare(`
+    SELECT * FROM product_images WHERE product_id = ? ORDER BY is_featured DESC, sort_order ASC, id ASC
+  `).all(row.id);
+  return formatProductRow(row, imgs);
+}
+
+function getCategories({ activeOnly = false } = {}) {
+  const rows = db.prepare(`
+    SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
+    FROM categories c
+    ${activeOnly ? 'WHERE c.is_active = 1' : ''}
+    ORDER BY c.display_order ASC, c.id ASC
+  `).all();
+  return rows.map(c => ({
+    id: c.id,
+    name: c.name,
+    n: c.name,
+    slug: c.slug,
+    description: c.description,
+    d: c.description,
+    banner_image: c.banner_image || 'images/i5.jpg',
+    img: c.banner_image || 'images/i5.jpg',
+    display_order: c.display_order,
+    is_active: !!c.is_active,
+    product_count: c.product_count,
+    created_at: c.created_at,
+    updated_at: c.updated_at
+  }));
+}
+
+function getCollections({ activeOnly = false } = {}) {
+  const rows = db.prepare(`
+    SELECT * FROM collections
+    ${activeOnly ? 'WHERE is_active = 1' : ''}
+    ORDER BY display_order ASC, id ASC
+  `).all();
+  return rows;
+}
+
+function getCuratedCollections({ visibleOnly = false, search = null } = {}) {
+  const where = [];
+  const params = [];
+  if (visibleOnly) where.push('is_visible = 1');
+  if (search) {
+    where.push('(name LIKE ? OR description LIKE ? OR slug LIKE ?)');
+    const q = `%${String(search).trim()}%`;
+    params.push(q, q, q);
+  }
+  const cols = db.prepare(`
+    SELECT * FROM curated_collections
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY display_order ASC, id ASC
+  `).all(...params);
+  if (!cols.length) return [];
+
+  const relRows = db.prepare(`
+    SELECT ccp.collection_id, ccp.product_id, p.legacy_id, p.is_published
+    FROM curated_collection_products ccp
+    JOIN products p ON p.id = ccp.product_id
+    ${visibleOnly ? 'WHERE p.is_published = 1' : ''}
+    ORDER BY ccp.sort_order ASC, ccp.added_at ASC
+  `).all();
+
+  const relMap = new Map();
+  for (const r of relRows) {
+    if (!relMap.has(r.collection_id)) relMap.set(r.collection_id, []);
+    relMap.get(r.collection_id).push({
+      db_id: r.product_id,
+      id: r.legacy_id || String(r.product_id)
+    });
+  }
+
+  return cols.map(c => {
+    const items = relMap.get(c.id) || [];
+    return {
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      cover_image: c.cover_image || c.banner_image || 'images/i5.jpg',
+      banner_image: c.banner_image || c.cover_image || 'images/hero-experience.jpg',
+      display_order: Number(c.display_order || 0),
+      is_visible: !!c.is_visible,
+      product_db_ids: items.map(x => x.db_id),
+      product_ids: items.map(x => x.id),
+      product_count: items.length,
+      created_at: c.created_at,
+      updated_at: c.updated_at
+    };
+  });
+}
+
+function getNavMenus({ visibleOnly = false } = {}) {
+  const rows = db.prepare(`
+    SELECT * FROM nav_menus
+    ${visibleOnly ? 'WHERE is_visible = 1' : ''}
+    ORDER BY display_order ASC, id ASC
+  `).all();
+
+  const map = new Map();
+  const roots = [];
+  for (const r of rows) {
+    const item = {
+      id: r.id,
+      parent_id: r.parent_id,
+      label: r.label,
+      url: r.url,
+      menu_type: r.menu_type || 'link',
+      group_title: r.group_title || '',
+      icon: r.icon || '',
+      display_order: r.display_order,
+      is_visible: !!r.is_visible,
+      open_in_new_tab: !!r.open_in_new_tab,
+      children: []
+    };
+    map.set(r.id, item);
+  }
+  for (const item of map.values()) {
+    if (item.parent_id && map.has(item.parent_id)) {
+      map.get(item.parent_id).children.push(item);
+    } else if (!item.parent_id) {
+      roots.push(item);
+    }
+  }
+  return roots;
+}
+
+function getCustomPages({ publishedOnly = false } = {}) {
+  const rows = db.prepare(`
+    SELECT * FROM custom_pages
+    ${publishedOnly ? "WHERE status = 'published'" : ''}
+    ORDER BY id DESC
+  `).all();
+  return rows.map(r => {
+    let sections = [];
+    let design = {};
+    try { sections = JSON.parse(r.sections_json || '[]'); } catch {}
+    try { design = JSON.parse(r.design_json || '{}'); } catch {}
+    return {
+      id: r.id,
+      title: r.title,
+      slug: r.slug,
+      status: r.status,
+      sections,
+      design,
+      seo_title: r.seo_title || '',
+      seo_description: r.seo_description || '',
+      seo_keywords: r.seo_keywords || '',
+      created_at: r.created_at,
+      updated_at: r.updated_at
+    };
+  });
+}
+
+function logActivity({ admin = null, action, entityType = '', entityId = '', details = '', ip = '' }) {
+  try {
+    db.prepare(`
+      INSERT INTO activity_logs (admin_id, admin_name, admin_email, action, entity_type, entity_id, details, ip)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      admin?.id || null,
+      admin?.name || 'System',
+      admin?.email || '',
+      String(action || ''),
+      String(entityType || ''),
+      String(entityId || ''),
+      String(details || ''),
+      String(ip || '')
+    );
+  } catch (err) {
+    console.warn('Activity log write skipped:', err.message);
+  }
+}
+
+function getStorefrontPayload() {
+  const categories = getCategories({ activeOnly: true });
+  const collections = getCollections({ activeOnly: true }).map(c => c.name);
+  const products = getProducts({ publishedOnly: true });
+  const latestRate = getLatestRate();
+  const rateConfig = getRateApiConfig();
+  const content = getAllWebsiteContent();
+  const menus = getNavMenus({ visibleOnly: true });
+  const curatedCollections = getCuratedCollections({ visibleOnly: true });
+  const pages = getCustomPages({ publishedOnly: true });
+
+  const waNumbers = (content.whatsapp_numbers || []).filter(w => w.is_active !== false);
+  const phoneNumbers = (content.contact_numbers || []).filter(p => p.is_active !== false);
+  const emailList = (content.contact_emails || []).filter(e => e.is_active !== false);
+
+  return {
+    cats: categories,
+    colls: collections,
+    curated_collections: curatedCollections,
+    products,
+    menus,
+    pages,
+    razorpay: getPublicRazorpayInfo(),
+    banners: content.hero_banners || [],
+    promo_banners: content.promo_banners || [],
+    videos: content.videos || [],
+    strip: content.strip_text || '',
+    about: content.about_content?.story || '',
+    about_details: content.about_content || {},
+    contact: content.contact_details || {},
+    whatsapp_numbers: waNumbers,
+    contact_numbers: phoneNumbers,
+    contact_emails: emailList,
+    social: content.social_links || {},
+    footer: content.footer_content || {},
+    header_config: content.header_config || {},
+    footer_config: content.footer_config || {},
+    appearance: content.appearance_settings || {},
+    seo: content.seo_settings || {},
+    price_settings: content.product_price_settings || { disable_auto_rate_pricing: true },
+    featured_ids: content.featured_product_ids || null,
+    rates: latestRate ? {
+      gold_24k: latestRate.gold_24k,
+      gold_22k: latestRate.gold_22k,
+      gold_18k: latestRate.gold_18k,
+      gold_14k: latestRate.gold_14k,
+      gold_9k: latestRate.gold_9k,
+      silver_1g: latestRate.silver_1g,
+      gold_coin_1g: latestRate.gold_coin_1g,
+      silver_coin_1g: latestRate.silver_coin_1g,
+      pg: latestRate.gold_uplift_pct,
+      ps: latestRate.silver_uplift_pct,
+      source: latestRate.source,
+      updated_at: latestRate.updated_at,
+      api_enabled: !!rateConfig.api_enabled,
+      auto_sync: !!rateConfig.auto_sync
+    } : null
+  };
+}
+
+module.exports = {
+  getAllWebsiteContent,
+  setWebsiteContent,
+  getProducts,
+  findProductByAnyId,
+  getCategories,
+  getCollections,
+  getCuratedCollections,
+  getNavMenus,
+  getCustomPages,
+  logActivity,
+  getStorefrontPayload
+};
