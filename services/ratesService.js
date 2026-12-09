@@ -38,6 +38,128 @@ function getRateHistory(limit = 50) {
   return db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT ?').all(limit);
 }
 
+function isSilverRateCategory(priceType, categoryName = '') {
+  return String(priceType || '').toLowerCase() === 'silver' || /silver/i.test(String(categoryName || ''));
+}
+
+function defaultRateImage(priceType, categoryName = '') {
+  return isSilverRateCategory(priceType, categoryName)
+    ? '/images/coin-silver.png'
+    : '/images/coin-gold.png';
+}
+
+function resolveRateImageUrl(imageUrl, priceType, categoryName = '') {
+  const clean = String(imageUrl || '').trim();
+  if (isSilverRateCategory(priceType, categoryName)) {
+    // Strictly never use a Gold coin/product image for Silver
+    if (!clean || /coin-gold|coll-gold|about-gold|product-pending/i.test(clean)) {
+      return '/images/coin-silver.png';
+    }
+    return clean;
+  }
+  if (String(priceType || '').toLowerCase() === 'gold') {
+    if (!clean || /coin-silver|coll-silver|about-silver|silver-pending/i.test(clean)) {
+      return '/images/coin-gold.png';
+    }
+    return clean;
+  }
+  return clean || defaultRateImage(priceType, categoryName);
+}
+
+function getRateCategories({ activeOnly = false } = {}) {
+  return db.prepare(`
+    SELECT * FROM rate_categories
+    ${activeOnly ? "WHERE status = 'Active'" : ''}
+    ORDER BY display_order ASC, id ASC
+  `).all().map(r => ({
+    ...r,
+    image_url: resolveRateImageUrl(r.image_url, r.price_type, r.category_name)
+  }));
+}
+
+function getRateCategoryById(id) {
+  const r = db.prepare('SELECT * FROM rate_categories WHERE id = ?').get(Number(id));
+  if (!r) return null;
+  return {
+    ...r,
+    image_url: resolveRateImageUrl(r.image_url, r.price_type, r.category_name)
+  };
+}
+
+function getLatestRateMeta() {
+  const row = db.prepare(`
+    SELECT updated_at, source, updated_by
+    FROM rate_categories
+    WHERE status = 'Active'
+    ORDER BY datetime(updated_at) DESC, id DESC
+    LIMIT 1
+  `).get();
+  if (row) return row;
+  const fallback = db.prepare(`
+    SELECT updated_at, source, updated_by
+    FROM rate_categories
+    ORDER BY datetime(updated_at) DESC, id DESC
+    LIMIT 1
+  `).get();
+  return fallback || { updated_at: null, source: 'manual', updated_by: 'System' };
+}
+
+function syncCategoriesFromMetalRate(rateRow, updatedBy = 'System', source = 'manual') {
+  if (!rateRow) return;
+  const rows = getRateCategories({ activeOnly: false });
+  const upd = db.prepare(`
+    UPDATE rate_categories
+    SET price_per_gram = ?, source = ?, updated_by = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `);
+  for (const rc of rows) {
+    const upName = String(rc.category_name || '').toUpperCase();
+    let nextPrice = null;
+    if (upName.includes('22')) nextPrice = Number(rateRow.gold_22k);
+    else if (upName.includes('18')) nextPrice = Number(rateRow.gold_18k);
+    else if (upName.includes('24')) nextPrice = Number(rateRow.gold_24k);
+    else if (upName.includes('14')) nextPrice = Number(rateRow.gold_14k);
+    else if (upName.includes('9 KT') || upName.includes('9K')) nextPrice = Number(rateRow.gold_9k);
+    else if (rc.price_type === 'Silver' || upName.includes('SILVER')) nextPrice = Number(rateRow.silver_1g);
+    if (nextPrice && nextPrice > 0) {
+      upd.run(nextPrice, source === 'api' ? 'api' : 'manual', updatedBy, rc.id);
+    }
+  }
+}
+
+function syncMetalRatesFromCategories(updatedBy = 'Admin', source = 'manual', notes = 'Admin category rate update') {
+  const rows = getRateCategories({ activeOnly: false });
+  const latest = getLatestRate() || {};
+  const findBy = fn => rows.find(fn);
+  const r22 = findBy(r => String(r.category_name).toUpperCase().includes('22'));
+  const r18 = findBy(r => String(r.category_name).toUpperCase().includes('18'));
+  const r24 = findBy(r => String(r.category_name).toUpperCase().includes('24'));
+  const rSil = findBy(r => r.price_type === 'Silver' || String(r.category_name).toUpperCase().includes('SILVER'));
+
+  const g22 = Number(r22?.price_per_gram || latest.gold_22k || 11770);
+  const g24 = Number(r24?.price_per_gram || (r22 ? Math.round(g22 * (24 / 22)) : (latest.gold_24k || 12840)));
+  const g18 = Number(r18?.price_per_gram || Math.round(g24 * 0.75));
+  const g14 = Number(latest.gold_14k || Math.round(g24 * (14 / 24)));
+  const g9 = Number(latest.gold_9k || Math.round(g24 * (9 / 24)));
+  const sil = Number(rSil?.price_per_gram || latest.silver_1g || 105);
+
+  const info = db.prepare(`
+    INSERT INTO metal_rates (
+      gold_24k, gold_22k, gold_18k, gold_14k, gold_9k,
+      silver_1g, gold_coin_1g, silver_coin_1g,
+      gold_uplift_pct, silver_uplift_pct, source, notes, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    g24, g22, g18, g14, g9,
+    sil, Number(latest.gold_coin_1g || g24), Number(latest.silver_coin_1g || sil),
+    Number(latest.gold_uplift_pct ?? 15.3), Number(latest.silver_uplift_pct ?? 18.6),
+    source === 'api' ? 'api' : 'manual',
+    notes,
+    updatedBy
+  );
+  return db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
+}
+
 async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -150,6 +272,7 @@ async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
     last_sync_at: new Date().toISOString()
   });
   const rate = db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
+  syncCategoriesFromMetalRate(rate, triggeredBy, 'api');
   return { ok: true, rate };
 }
 
@@ -158,5 +281,13 @@ module.exports = {
   saveRateApiConfig,
   getLatestRate,
   getRateHistory,
+  isSilverRateCategory,
+  defaultRateImage,
+  resolveRateImageUrl,
+  getRateCategories,
+  getRateCategoryById,
+  getLatestRateMeta,
+  syncCategoriesFromMetalRate,
+  syncMetalRatesFromCategories,
   syncLiveRatesFromApi
 };

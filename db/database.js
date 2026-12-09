@@ -156,6 +156,20 @@ function initSchema() {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS rate_categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category_name TEXT NOT NULL UNIQUE,
+      price_type TEXT NOT NULL DEFAULT 'Gold' CHECK(price_type IN ('Gold', 'Silver', 'Custom')),
+      price_per_gram REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active', 'Inactive')),
+      display_order INTEGER NOT NULL DEFAULT 0,
+      image_url TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('manual', 'api')),
+      updated_by TEXT NOT NULL DEFAULT 'System',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS website_content (
       key TEXT PRIMARY KEY,
       value_json TEXT NOT NULL,
@@ -380,6 +394,7 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_showrooms_order ON showrooms(display_order, is_active);
     CREATE INDEX IF NOT EXISTS idx_order_hist_order ON order_status_history(order_id);
     CREATE INDEX IF NOT EXISTS idx_stock_mov_prod ON stock_movements(product_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_rate_cat_order ON rate_categories(display_order, status);
     CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at);
   `);
 
@@ -391,6 +406,7 @@ function initSchema() {
   };
 
   ensureColumn('nav_menus', 'icon', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('rate_categories', 'image_url', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('products', 'barcode', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('products', 'pricing_mode', "TEXT NOT NULL DEFAULT 'manual'");
   ensureColumn('products', 'net_weight_grams', 'REAL');

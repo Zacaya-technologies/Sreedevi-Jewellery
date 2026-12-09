@@ -54,8 +54,13 @@
     const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
     return isNaN(d.getTime()) ? s : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
-  const imgSrc = u => {
-    if (!u) return '/images/product-pending.jpg';
+  const isSilverCatName = (name, purity) => /silver/i.test(String(name || '')) || /silver/i.test(String(purity || ''));
+  const prodPlaceholder = (catId, purity) => {
+    const cat = state.categories.find(c => Number(c.id) === Number(catId));
+    return isSilverCatName(cat?.name, purity) ? 'images/silver-pending.svg' : 'images/product-pending.jpg';
+  };
+  const imgSrc = (u, fallback = '/images/product-pending.jpg') => {
+    if (!u) return fallback;
     if (/^(https?:|data:|\/)/.test(u)) return u;
     return '/' + u;
   };
@@ -794,9 +799,9 @@
         try {
           const res = await api('/api/admin/media/upload', { method: 'POST', body: fd });
           const newUrls = res.files.map(f => f.url);
-          imgs = imgs.filter(u => u !== 'images/product-pending.jpg');
+          imgs = imgs.filter(u => u !== 'images/product-pending.jpg' && u !== 'images/silver-pending.svg');
           imgs.push(...newUrls);
-          if (!featured || featured === 'images/product-pending.jpg') featured = imgs[0];
+          if (!featured || featured === 'images/product-pending.jpg' || featured === 'images/silver-pending.svg') featured = imgs[0];
           renderImgs();
           toast(`${newUrls.length} image(s) uploaded`);
         } catch (err) {
@@ -806,9 +811,9 @@
 
       body.querySelector('#pf-pick').onclick = () => {
         openMediaPicker(url => {
-          imgs = imgs.filter(u => u !== 'images/product-pending.jpg');
+          imgs = imgs.filter(u => u !== 'images/product-pending.jpg' && u !== 'images/silver-pending.svg');
           if (!imgs.includes(url)) imgs.push(url);
-          if (!featured || featured === 'images/product-pending.jpg') featured = url;
+          if (!featured || featured === 'images/product-pending.jpg' || featured === 'images/silver-pending.svg') featured = url;
           renderImgs();
         }, 'products');
       };
@@ -852,7 +857,7 @@
             is_published: f.is_published.checked,
             is_featured: f.is_featured.checked,
             images: imgs,
-            featured_image: featured || imgs[0] || 'images/product-pending.jpg'
+            featured_image: featured || imgs[0] || prodPlaceholder(f.category_id.value, f.purity.value)
           };
           if (product) {
             await api(`/api/admin/products/${product.db_id}`, { method: 'PUT', body: payload });
@@ -1056,7 +1061,7 @@
                 ${state.products.length ? state.products.map(p => `
                   <tr>
                     <td><input type="checkbox" class="prod-chk" data-id="${p.db_id}" ${state.selectedProducts.has(p.db_id) ? 'checked' : ''} style="width:auto"></td>
-                    <td><img class="thumb" src="${esc(imgSrc(p.featured_image))}" alt=""></td>
+                    <td><img class="thumb" src="${esc(imgSrc(p.featured_image, /silver/i.test(p.category_name || '') ? '/images/silver-pending.svg' : '/images/product-pending.jpg'))}" alt=""></td>
                     <td>
                       <b>${esc(p.name)}</b>
                       <div style="font-size:12px;color:var(--mut)">${esc(p.collection_name || '—')} ${p.is_featured ? '<span class="badge b-gold">Bestseller</span>' : ''}</div>
@@ -1400,110 +1405,247 @@
   }
 
   // ---- Rates Section ----
+  function rateImageSrc(rc) {
+    const isSil = rc && (rc.price_type === 'Silver' || /silver/i.test(rc.category_name || ''));
+    const raw = String(rc?.image_url || '').trim();
+    if (isSil) {
+      if (!raw || /coin-gold|product-pending/i.test(raw)) return '/images/coin-silver.png';
+      return imgSrc(raw, '/images/coin-silver.png');
+    }
+    if (rc?.price_type === 'Gold' && /coin-silver|silver-pending/i.test(raw)) return '/images/coin-gold.png';
+    return imgSrc(raw, isSil ? '/images/coin-silver.png' : '/images/coin-gold.png');
+  }
+
+  function openRateCategoryModal(rc) {
+    const isEdit = !!rc;
+    const item = rc || { category_name: '', price_type: 'Gold', price_per_gram: '', status: 'Active', display_order: (state.rates.categories || []).length + 1, image_url: '/images/coin-gold.png' };
+    let currentImg = rateImageSrc(item);
+    let hasCustomImg = isEdit && item.image_url && !/coin-gold\.png$|coin-silver\.png$/i.test(item.image_url);
+
+    openModal(isEdit ? `Edit Rate Category: ${item.category_name}` : 'Add New Rate', `
+      <form id="rc-form" class="form-grid">
+        <div class="field full">
+          <label>Category Name *</label>
+          <input name="category_name" type="text" value="${esc(item.category_name)}" placeholder="e.g. GOLD 22 KT / 1g or SILVER / 1g" required>
+        </div>
+        <div class="field">
+          <label>Price Type *</label>
+          <select name="price_type" id="rc-type-sel" required>
+            <option value="Gold" ${item.price_type === 'Gold' ? 'selected' : ''}>Gold</option>
+            <option value="Silver" ${item.price_type === 'Silver' ? 'selected' : ''}>Silver</option>
+            <option value="Custom" ${item.price_type === 'Custom' ? 'selected' : ''}>Custom</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Price Per Gram (₹) *</label>
+          <input name="price_per_gram" type="number" step="0.01" min="0.01" value="${item.price_per_gram || ''}" placeholder="e.g. 11770" required>
+        </div>
+        <div class="field">
+          <label>Display Status *</label>
+          <select name="status" required>
+            <option value="Active" ${item.status !== 'Inactive' ? 'selected' : ''}>Active (Shown on Website)</option>
+            <option value="Inactive" ${item.status === 'Inactive' ? 'selected' : ''}>Inactive (Hidden)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Display Order</label>
+          <input name="display_order" type="number" min="0" value="${Number(item.display_order || 1)}">
+        </div>
+        <div class="field full">
+          <label>Coin / Bullion Image (Gold and Silver mapped separately)</label>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <img id="rc-img-prev" class="thumb" style="width:52px;height:52px;border-radius:50%;object-fit:cover;background:#faf4ea;border:1px solid #d9c3a8" src="${esc(currentImg)}" alt="">
+            <input type="file" id="rc-img-up" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto">
+            <button type="button" class="btn btn-sm btn-outline" id="rc-img-pick">Pick from Library</button>
+            <button type="button" class="btn btn-sm btn-outline" id="rc-img-reset">Use Default Icon</button>
+          </div>
+        </div>
+        <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
+          <button type="button" class="btn btn-outline" id="rc-cancel">Cancel</button>
+          <button type="submit" class="btn btn-plum" id="rc-save">${isEdit ? 'Save Changes' : 'Save New Rate'}</button>
+        </div>
+      </form>
+    `, body => {
+      const setImg = (url, custom = true) => {
+        currentImg = url;
+        hasCustomImg = custom;
+        body.querySelector('#rc-img-prev').src = imgSrc(url, '/images/coin-silver.png');
+      };
+      body.querySelector('#rc-type-sel').onchange = e => {
+        if (!hasCustomImg) {
+          setImg(e.target.value === 'Silver' ? '/images/coin-silver.png' : '/images/coin-gold.png', false);
+        }
+      };
+      body.querySelector('#rc-img-reset').onclick = () => {
+        const tp = body.querySelector('#rc-type-sel').value;
+        setImg(tp === 'Silver' ? '/images/coin-silver.png' : '/images/coin-gold.png', false);
+      };
+      body.querySelector('#rc-img-up').onchange = async e => {
+        if (!e.target.files.length) return;
+        const fd = new FormData();
+        fd.append('folder', 'rates');
+        fd.append('files', e.target.files[0]);
+        try {
+          const res = await api('/api/admin/media/upload', { method: 'POST', body: fd });
+          setImg(res.files[0].url, true);
+          toast('Rate image uploaded');
+        } catch (err) { toast(err.message, true); }
+      };
+      body.querySelector('#rc-img-pick').onclick = () => openMediaPicker(url => setImg(url, true), 'all');
+      body.querySelector('#rc-cancel').onclick = closeModal;
+      body.querySelector('#rc-form').onsubmit = async e => {
+        e.preventDefault();
+        const f = e.target;
+        const btn = body.querySelector('#rc-save');
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+          const payload = {
+            category_name: f.category_name.value.trim(),
+            price_type: f.price_type.value,
+            price_per_gram: Number(f.price_per_gram.value),
+            status: f.status.value,
+            display_order: Number(f.display_order.value || 0),
+            image_url: currentImg
+          };
+          if (isEdit) {
+            await api(`/api/admin/rates/${item.id}`, { method: 'PUT', body: payload });
+            toast(`Updated "${payload.category_name}" rate`);
+          } else {
+            await api('/api/admin/rates', { method: 'POST', body: payload });
+            toast(`Added "${payload.category_name}" rate`);
+          }
+          closeModal();
+          await loadTabData('rates');
+        } catch (err) {
+          toast(err.message, true);
+          btn.disabled = false;
+          btn.textContent = isEdit ? 'Save Changes' : 'Save New Rate';
+        }
+      };
+    });
+  }
+
   function renderRates() {
-    const r = state.rates.current || {};
+    const cats = state.rates.categories || [];
     const cfg = state.rates.config || {};
     const hist = state.rates.history || [];
 
     return `
       <div class="notice-gold" style="${cfg.manual_override ? 'border-left:4px solid #a61d14' : ''}">
-        <b>${cfg.manual_override ? 'Manual Rate Override Active:' : 'Rate Pricing Status:'}</b>
+        <b>${cfg.manual_override ? 'Admin Rate Override Active:' : 'Live Storefront Rate Sync:'}</b>
         ${cfg.manual_override
-          ? 'Automatic API sync is paused so your manual counter rates stay active until you disable Manual Override.'
-          : 'Auto-rate products (<code>pricing_mode = auto</code>) calculate dynamically from published rates; manual fixed products remain locked.'}
+          ? 'Manually saved rates are treated honestly on the website as admin-updated rates and stay locked against auto-sync until you disable override.'
+          : 'Published active categories sync dynamically to the storefront rate dropdown. Manually saved rates never affect manual fixed-price jewellery.'}
         ${cfg.manual_override ? ' <button type="button" class="btn btn-sm btn-plum" id="btn-disable-override" style="margin-left:8px">Disable Manual Override &amp; Resume Auto-Sync</button>' : ''}
       </div>
+
       <div class="rate-cards">
-        <div class="rate-box"><span>Gold 24K (1g)</span><b>${inr(r.gold_24k)}</b></div>
-        <div class="rate-box"><span>Gold 22K (1g)</span><b>${inr(r.gold_22k)}</b></div>
-        <div class="rate-box"><span>18K / 14K / 9K</span><b>${inr(r.gold_18k)} / ${inr(r.gold_14k)} / ${inr(r.gold_9k)}</b></div>
-        <div class="rate-box"><span>Silver (1g) / Coin</span><b>${inr(r.silver_1g)} / ${inr(r.silver_coin_1g)}</b></div>
+        ${cats.filter(c => c.status === 'Active').map(c => `
+          <div class="rate-box" style="display:flex;align-items:center;gap:12px">
+            <img src="${esc(rateImageSrc(c))}" alt="${esc(c.category_name)}" style="width:42px;height:42px;object-fit:contain;border-radius:50%;flex-shrink:0">
+            <div>
+              <span>${esc(c.category_name)}</span>
+              <b>${inr(c.price_per_gram)}</b>
+              <small style="display:block;font-size:11px;color:var(--mut);margin-top:2px">${esc(c.price_type)} &middot; ${c.source === 'api' ? 'Live API' : 'Admin Updated'}</small>
+            </div>
+          </div>
+        `).join('') || '<div class="rate-box"><span>No Active Rates</span><b>—</b></div>'}
       </div>
 
-      <div class="two-col">
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Manual Counter Rate Update</h3>
-            <span class="badge b-gold">Last updated: ${esc(fmtDate(r.updated_at))}</span>
-          </div>
-          <div class="panel-body">
-            <form id="manual-rate-form" class="form-grid">
-              <div class="field">
-                <label>24K Gold / 1g (₹) *</label>
-                <input name="gold_24k" id="mr-24" type="number" step="1" min="1" value="${r.gold_24k || 12840}" required>
-              </div>
-              <div class="field">
-                <label>22K Gold / 1g (₹) *</label>
-                <input name="gold_22k" id="mr-22" type="number" step="1" min="1" value="${r.gold_22k || 11770}" required>
-              </div>
-              <div class="field">
-                <label>18K Gold / 1g (₹)</label>
-                <input name="gold_18k" id="mr-18" type="number" step="1" min="1" value="${r.gold_18k || 9630}">
-              </div>
-              <div class="field">
-                <label>14K Gold / 1g (₹)</label>
-                <input name="gold_14k" id="mr-14" type="number" step="1" min="1" value="${r.gold_14k || 7490}">
-              </div>
-              <div class="field">
-                <label>9K Gold / 1g (₹)</label>
-                <input name="gold_9k" id="mr-9" type="number" step="1" min="1" value="${r.gold_9k || 4815}">
-              </div>
-              <div class="field">
-                <label>Silver / 1g (₹) *</label>
-                <input name="silver_1g" type="number" step="0.1" min="1" value="${r.silver_1g || 105}" required>
-              </div>
-              <div class="field">
-                <label>Gold Coin / 1g (₹)</label>
-                <input name="gold_coin_1g" type="number" step="1" min="1" value="${r.gold_coin_1g || r.gold_24k || 12950}">
-              </div>
-              <div class="field">
-                <label>Silver Coin / 1g (₹)</label>
-                <input name="silver_coin_1g" type="number" step="0.1" min="1" value="${r.silver_coin_1g || r.silver_1g || 115}">
-              </div>
-              <div class="field full">
-                <label>Update Note</label>
-                <input name="notes" type="text" placeholder="Morning Coimbatore bullion rate">
-              </div>
-              <div class="full" style="display:flex;gap:10px;flex-wrap:wrap">
-                <button type="button" class="btn btn-outline btn-sm" id="mr-auto">Auto-calc Purities from 24K</button>
-                <button type="submit" class="btn btn-plum">Publish New Rates</button>
-              </div>
-            </form>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Gold &amp; Silver Rate Management (${cats.length})</h2>
+          <button type="button" class="btn btn-plum" id="btn-add-rate">+ Add New Rate</button>
+        </div>
+        <div class="panel-body">
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Icon</th>
+                  <th>Category Name</th>
+                  <th>Type</th>
+                  <th>Price Per Gram (₹)</th>
+                  <th>Display Status</th>
+                  <th>Last Updated</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${cats.length ? cats.map((c, idx) => `
+                  <tr>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:4px">
+                        <b>${c.display_order}</b>
+                        <button type="button" class="btn btn-sm btn-outline rc-move" data-i="${idx}" data-d="-1" ${idx === 0 ? 'disabled' : ''}>&uarr;</button>
+                        <button type="button" class="btn btn-sm btn-outline rc-move" data-i="${idx}" data-d="1" ${idx === cats.length - 1 ? 'disabled' : ''}>&darr;</button>
+                      </div>
+                    </td>
+                    <td><img src="${esc(rateImageSrc(c))}" alt="" style="width:34px;height:34px;object-fit:contain;border-radius:50%"></td>
+                    <td><b>${esc(c.category_name)}</b></td>
+                    <td><span class="badge ${c.price_type === 'Silver' ? 'b-plum' : c.price_type === 'Custom' ? 'b-warn' : 'b-gold'}">${esc(c.price_type)}</span></td>
+                    <td>
+                      <div style="display:flex;gap:6px;align-items:center">
+                        <input type="number" step="0.01" min="0.01" class="rc-price-inp" data-id="${c.id}" value="${Number(c.price_per_gram)}" style="width:125px">
+                        <button type="button" class="btn btn-sm btn-plum rc-quick-save" data-id="${c.id}">Save</button>
+                      </div>
+                    </td>
+                    <td>
+                      <button type="button" class="btn btn-sm ${c.status === 'Active' ? 'btn-outline' : 'btn-plum'} rc-toggle" data-id="${c.id}">
+                        ${c.status === 'Active' ? 'Active' : 'Inactive'}
+                      </button>
+                    </td>
+                    <td style="font-size:12.5px">
+                      ${esc(fmtDate(c.updated_at))}
+                      <div style="font-size:11px;color:var(--mut)">${c.source === 'api' ? 'Live Market API' : 'Admin Updated'} (${esc(c.updated_by || 'System')})</div>
+                    </td>
+                    <td>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-sm btn-outline rc-edit" data-id="${c.id}">Edit</button>
+                        <button type="button" class="btn btn-sm btn-danger rc-del" data-id="${c.id}">Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                `).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--mut);padding:24px">No rate categories configured. Click "+ Add New Rate" to add one.</td></tr>'}
+              </tbody>
+            </table>
           </div>
         </div>
+      </div>
 
-        <div class="panel">
-          <div class="panel-head">
-            <h3>Live API Integration Config</h3>
-            <span class="badge ${cfg.api_enabled ? 'b-ok' : 'b-err'}">${cfg.api_enabled ? 'API Enabled' : 'Manual Only'}</span>
-          </div>
-          <div class="panel-body">
-            ${cfg.last_api_error ? `<div class="alert-err">${esc(cfg.last_api_error)}</div>` : ''}
-            <form id="api-rate-form" class="form-grid">
-              <div class="field full">
-                <div class="check-row">
-                  <label><input type="checkbox" name="api_enabled" ${cfg.api_enabled ? 'checked' : ''}> Enable Live Market API Integration</label>
-                  <label><input type="checkbox" name="auto_sync" ${cfg.auto_sync ? 'checked' : ''}> Auto-sync in Background</label>
-                </div>
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Live Market API Integration Config</h3>
+          <span class="badge ${cfg.api_enabled ? 'b-ok' : 'b-err'}">${cfg.api_enabled ? 'API Enabled' : 'Manual Only'}</span>
+        </div>
+        <div class="panel-body">
+          ${cfg.last_api_error ? `<div class="alert-err">${esc(cfg.last_api_error)}</div>` : ''}
+          <form id="api-rate-form" class="form-grid">
+            <div class="field full">
+              <div class="check-row">
+                <label><input type="checkbox" name="api_enabled" ${cfg.api_enabled ? 'checked' : ''}> Enable Live Market API Integration</label>
+                <label><input type="checkbox" name="auto_sync" ${cfg.auto_sync ? 'checked' : ''}> Auto-sync in Background</label>
               </div>
-              <div class="field">
-                <label>Gold Retail Uplift (%)</label>
-                <input name="gold_uplift_pct" type="number" step="0.1" value="${cfg.gold_uplift_pct ?? 15.3}">
-              </div>
-              <div class="field">
-                <label>Silver Retail Uplift (%)</label>
-                <input name="silver_uplift_pct" type="number" step="0.1" value="${cfg.silver_uplift_pct ?? 18.6}">
-              </div>
-              <div class="field full">
-                <label>Active API Sources</label>
-                <input name="provider" type="text" value="${esc(cfg.provider || 'gold-api + fawazahmed0-currency-api')}">
-              </div>
-              <div class="full" style="display:flex;gap:10px;flex-wrap:wrap">
-                <button type="submit" class="btn btn-outline">Save API Settings</button>
-                <button type="button" class="btn btn-plum" id="btn-sync-rates">Sync Live Spot Rate Now</button>
-              </div>
-            </form>
-          </div>
+            </div>
+            <div class="field">
+              <label>Gold Retail Uplift (%)</label>
+              <input name="gold_uplift_pct" type="number" step="0.1" value="${cfg.gold_uplift_pct ?? 15.3}">
+            </div>
+            <div class="field">
+              <label>Silver Retail Uplift (%)</label>
+              <input name="silver_uplift_pct" type="number" step="0.1" value="${cfg.silver_uplift_pct ?? 18.6}">
+            </div>
+            <div class="field full">
+              <label>Active API Sources</label>
+              <input name="provider" type="text" value="${esc(cfg.provider || 'gold-api + fawazahmed0-currency-api')}">
+            </div>
+            <div class="full" style="display:flex;gap:10px;flex-wrap:wrap">
+              <button type="submit" class="btn btn-outline">Save API Settings</button>
+              <button type="button" class="btn btn-plum" id="btn-sync-rates">Sync Live Spot Rate Now</button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -1511,18 +1653,15 @@
         <div class="panel-head"><h3>Rate History</h3></div>
         <div class="tbl-wrap">
           <table class="tbl">
-            <thead><tr><th>Updated At</th><th>24K</th><th>22K</th><th>18K</th><th>Silver</th><th>Gold Coin</th><th>Silver Coin</th><th>Source</th><th>Updated By</th><th>Notes</th></tr></thead>
+            <thead><tr><th>Updated At</th><th>22K Gold</th><th>18K Gold</th><th>Silver</th><th>Source</th><th>Updated By</th><th>Notes</th></tr></thead>
             <tbody>
               ${hist.map(h => `
                 <tr>
                   <td>${esc(fmtDate(h.updated_at))}</td>
-                  <td><b>${inr(h.gold_24k)}</b></td>
                   <td><b>${inr(h.gold_22k)}</b></td>
                   <td>${inr(h.gold_18k)}</td>
                   <td>${inr(h.silver_1g)}</td>
-                  <td>${inr(h.gold_coin_1g)}</td>
-                  <td>${inr(h.silver_coin_1g)}</td>
-                  <td><span class="badge ${h.source === 'api' ? 'b-ok' : 'b-plum'}">${esc(h.source.toUpperCase())}</span></td>
+                  <td><span class="badge ${h.source === 'api' ? 'b-ok' : 'b-plum'}">${h.source === 'api' ? 'LIVE API' : 'ADMIN'}</span></td>
                   <td>${esc(h.updated_by)}</td>
                   <td>${esc(h.notes)}</td>
                 </tr>
@@ -1535,47 +1674,79 @@
   }
 
   function bindRatesEvents() {
-    const g24 = document.getElementById('mr-24');
-    const g22 = document.getElementById('mr-22');
-    const calcFrom24 = () => {
-      const k24 = Number(g24.value) || 0;
-      if (k24 <= 0) return;
-      g22.value = Math.round(k24 * 22 / 24);
-      document.getElementById('mr-18').value = Math.round(k24 * 0.75);
-      document.getElementById('mr-14').value = Math.round(k24 * 14 / 24);
-      document.getElementById('mr-9').value = Math.round(k24 * 9 / 24);
-    };
-    g22.onchange = () => {
-      const k22 = Number(g22.value) || 0;
-      if (k22 > 0) {
-        g24.value = Math.round(k22 * 24 / 22);
-        calcFrom24();
-      }
-    };
-    document.getElementById('mr-auto').onclick = calcFrom24;
+    document.getElementById('btn-add-rate').onclick = () => openRateCategoryModal(null);
 
-    document.getElementById('manual-rate-form').onsubmit = async e => {
-      e.preventDefault();
-      const f = e.target;
-      try {
-        await api('/api/admin/rates/manual', {
-          method: 'POST',
-          body: {
-            gold_24k: Number(f.gold_24k.value),
-            gold_22k: Number(f.gold_22k.value),
-            gold_18k: Number(f.gold_18k.value),
-            gold_14k: Number(f.gold_14k.value),
-            gold_9k: Number(f.gold_9k.value),
-            silver_1g: Number(f.silver_1g.value),
-            gold_coin_1g: Number(f.gold_coin_1g.value),
-            silver_coin_1g: Number(f.silver_coin_1g.value),
-            notes: f.notes.value.trim() || 'Manual counter rate update'
-          }
-        });
-        toast('Gold & Silver rates updated and pushed to storefront');
-        await loadTabData('rates');
-      } catch (err) { toast(err.message, true); }
-    };
+    root.querySelectorAll('.rc-quick-save').forEach(btn => {
+      btn.onclick = async () => {
+        const id = Number(btn.dataset.id);
+        const inp = root.querySelector(`.rc-price-inp[data-id="${id}"]`);
+        const val = Number(inp?.value);
+        if (!Number.isFinite(val) || val <= 0) return toast('Enter a valid positive price per gram', true);
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+          await api(`/api/admin/rates/${id}`, { method: 'PATCH', body: { price_per_gram: val } });
+          toast('Rate saved and synced to website dropdown!');
+          await loadTabData('rates');
+        } catch (err) {
+          toast(err.message, true);
+          btn.disabled = false;
+          btn.textContent = 'Save';
+        }
+      };
+    });
+
+    root.querySelectorAll('.rc-toggle').forEach(btn => {
+      btn.onclick = async () => {
+        const id = Number(btn.dataset.id);
+        const cur = (state.rates.categories || []).find(c => c.id === id);
+        if (!cur) return;
+        const nextStatus = cur.status === 'Active' ? 'Inactive' : 'Active';
+        btn.disabled = true;
+        try {
+          await api(`/api/admin/rates/${id}`, { method: 'PATCH', body: { status: nextStatus } });
+          toast(`"${cur.category_name}" marked ${nextStatus}`);
+          await loadTabData('rates');
+        } catch (err) {
+          toast(err.message, true);
+          btn.disabled = false;
+        }
+      };
+    });
+
+    root.querySelectorAll('.rc-edit').forEach(btn => {
+      btn.onclick = () => {
+        const rc = (state.rates.categories || []).find(c => c.id === Number(btn.dataset.id));
+        if (rc) openRateCategoryModal(rc);
+      };
+    });
+
+    root.querySelectorAll('.rc-del').forEach(btn => {
+      btn.onclick = async () => {
+        const rc = (state.rates.categories || []).find(c => c.id === Number(btn.dataset.id));
+        if (!rc || !confirm(`Delete rate category "${rc.category_name}" permanently?`)) return;
+        try {
+          await api(`/api/admin/rates/${rc.id}`, { method: 'DELETE' });
+          toast(`Deleted "${rc.category_name}"`);
+          await loadTabData('rates');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+
+    root.querySelectorAll('.rc-move').forEach(btn => {
+      btn.onclick = async () => {
+        const i = Number(btn.dataset.i);
+        const d = Number(btn.dataset.d);
+        const arr = (state.rates.categories || []).slice();
+        const [moved] = arr.splice(i, 1);
+        arr.splice(i + d, 0, moved);
+        try {
+          await api('/api/admin/rates/reorder', { method: 'PATCH', body: { ordered_ids: arr.map(x => x.id) } });
+          toast('Display order updated');
+          await loadTabData('rates');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
 
     document.getElementById('api-rate-form').onsubmit = async e => {
       e.preventDefault();
@@ -4778,7 +4949,7 @@
     products: 'Product Management',
     categories: 'Category Management',
     curatedCollections: 'Collections Management',
-    rates: 'Gold & Silver Rates',
+    rates: 'Gold & Silver Rate Management',
     orders: 'Order Management',
     coupons: 'Coupons & Offers',
     payments: 'Payments & Refunds',
@@ -4811,7 +4982,7 @@
       ['products', 'Products'],
       ['categories', 'Categories'],
       ['curatedCollections', 'Collections'],
-      ['rates', 'Gold & Silver Rates'],
+      ['rates', 'Gold & Silver Rate Management'],
       ['orders', 'Orders'],
       ['coupons', 'Coupons & Offers'],
       ['payments', 'Payments & Refunds'],

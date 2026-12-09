@@ -856,12 +856,15 @@ let HEADER_CFG={logo:'images/logo.png',bg_color:'#fcf6ec',nav_bg:'#580c31',nav_t
 let APPEARANCE_CFG={favicon:'',homepage_gallery:[],sections:{hero:true,trust:true,categories:true,bestsellers:true,about_dark:true,story_split:true,showcase:true,videos:true,cta:true}};
 let SEO_CFG={home:{},shop:{},about:{},contact:{}};
 let WA_LIST=[],PH_LIST=[],EM_LIST=[];
-const PEND='images/product-pending.jpg',MUG1='images/mugappu-chain.jpg',MUG2='images/hero-mugappu.jpg',MCAT='Mugappu Chain';
+const PEND='images/product-pending.jpg',SILVER_PEND='images/silver-pending.svg',COIN_GOLD='/images/coin-gold.png',COIN_SILVER='/images/coin-silver.png',MUG1='images/mugappu-chain.jpg',MUG2='images/hero-mugappu.jpg',MCAT='Mugappu Chain';
+const isSilProd=p=>!!(p&&/silver/i.test((p.cat||'')+' '+(p.purity||'')));
+const prodFallback=p=>isSilProd(p)?SILVER_PEND:PEND;
 const D={cats:[{n:'916 Gold Jewellery',img:I(5),d:'Timeless 916 gold jewellery'},{n:'92.5 Sterling Silver',img:'images/cat-silver.jpg',d:'Elegant, affordable Zilara silver'},{n:MCAT,img:'images/cat-mugappu.jpg',d:'Traditional polished gold mugappu chains'},{n:'Customized Jewellery',img:'images/cat-custom.jpg',d:'Bespoke & heirloom designs'}],
 colls:['Earrings','Bangle & Bracelets','Rings','Necklace'],
 banners:[{t:'Shree Devi Jewellers',h:'The Shree Devi Jewellery Experience',s:'Gold, Silver & Mugappu Chain.',i:'images/hero-experience.jpg',b:'Explore Collection'},{t:'916 Gold Jewellery',h:'Traditional Heritage, Modern Grace',s:'Crafted with unmatched expertise for every milestone.',i:'images/hero2.jpg',b:'Shop Gold'},{t:'Mugappu Chain',h:'Traditional Mugappu, Timeless Grace',s:'Celebrate timeless tradition with our elegant Mugappu Chains, crafted to add a touch of heritage, beauty, and grace to every special occasion.',i:'images/hero-mugappu.jpg',b:'Shop Mugappu',l:'#/shop/'+encodeURIComponent(MCAT)},{t:'Our Specialty',h:'Customized Jewellery',s:'Bring your dream designs to life with our bespoke services.',i:'images/hero4.jpg',b:'Enquire Now'}],
 promo_banners:[],
-rates:{gold_24k:12840,gold_22k:11770,gold_18k:9630,gold_14k:7490,gold_9k:4815,silver_1g:105,gold_coin_1g:12950,silver_coin_1g:115,pg:15.3,ps:18.6,source:'manual',updated_at:null},
+rate_categories:[],
+rates:null,
 videos:[{t:'Gold Stories',src:'videos/video1.mp4'},{t:'Festive Edit',src:'videos/video1.mp4'},{t:'Bridal Moments',src:'videos/video1.mp4'},{t:'Daily Elegance',src:'videos/video1.mp4'}],
 strip:'Authorized Dealer of Zilara Silver | BIS Hallmarked Jewellery | Since 2003',
 about:'Since 2003, Shree Devi Jewellers has been your trusted destination for exquisite craftsmanship and timeless beauty. Specializing in gold, silver, and mugappu chain jewellery, we bring you creations that celebrate life’s most precious moments.\n\nOur dedication to quality and innovation reflects in every piece, blending traditional artistry with modern elegance to suit your unique style. Whether you’re looking for a statement necklace, elegant rings, or custom designs, we promise an unmatched shopping experience.',
@@ -951,7 +954,7 @@ function computeProdPricing(p,variantName){
     const wPct=Number(p.wastage_pct||0),wa=Math.round(gv*(wPct/100)*100)/100;
     const mType=p.making_charge_type||'flat',mVal=Number(p.making_charge_value||0);
     const mc=mType==='percent'?Math.round(gv*(mVal/100)*100)/100:mType==='per_gram'?Math.round(netWt*mVal*100)/100:Math.round(mVal*100)/100;
-    const sc=Math.round(Number(sv2?.stone_charges??p.stone_charges||0)*100)/100;
+    const sc=Math.round(Number((sv2?.stone_charges??p.stone_charges)||0)*100)/100;
     const disc=Math.round(Number(p.discount_amount||0)*100)/100;
     const preTax=Math.max(0,Math.round((gv+wa+mc+sc-disc)*100)/100);
     const gstAmt=Math.round(preTax*(gstPct/100)*100)/100;
@@ -965,49 +968,132 @@ const liveProdPrice=p=>computeProdPricing(p).unit_price||0;
 const prc=p=>liveProdPrice(p)>0?inr(liveProdPrice(p)):'Enquire';
 const svg={s:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',u:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg>',h:'<svg viewBox="0 0 24 24"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg>',b:'<svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>',m:'<svg viewBox="0 0 24 24"><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>'};
 const f$=n=>n?'₹'+Number(n).toLocaleString('en-IN'):'—';
-/* ---- gold & silver rate engine (backend-driven) ---- */
-const GRL={k24:'GOLD 24 KT/1g',k22:'GOLD 22 KT/1g',k18:'GOLD 18 KT/1g',k14:'GOLD 14 KT/1g',k9:'GOLD 9 KT/1g',ag:'SILVER/1g',gc:'GOLD COIN/1g',sc:'SILVER COIN/1g'},ALLK=['k24','k22','k18','k14','k9','ag','gc','sc'],SILV=k=>k=='ag'||k=='sc';
+/* ---- gold & silver rate engine (database/API-driven, zero hardcoded prices) ---- */
+const isSilCat=c=>(c&&(c.price_type==='Silver'||/silver/i.test(c.category_name||'')));
 let grCur=null,grT=null;
-const grSel=()=>{if(grCur)return grCur;try{return localStorage.getItem('sdj_gr')||'k22'}catch(e){return 'k22'}};
-function grVals(){
-  const r=S.rates||{};
-  const dt=r.updated_at?new Date(String(r.updated_at).includes('T')?r.updated_at:String(r.updated_at).replace(' ','T')+'Z'):null;
-  return {
-    k24:Number(r.gold_24k)||12840,
-    k22:Number(r.gold_22k)||11770,
-    k18:Number(r.gold_18k)||9630,
-    k14:Number(r.gold_14k)||7490,
-    k9:Number(r.gold_9k)||4815,
-    ag:Number(r.silver_1g)||105,
-    gc:Number(r.gold_coin_1g)||0,
-    sc:Number(r.silver_coin_1g)||0,
-    live:r.source==='api',
-    t:dt&&!isNaN(dt.getTime())?dt:null
-  };
+function grCats(){
+  return (Array.isArray(S.rate_categories)?S.rate_categories:[])
+    .filter(c=>!c.status||c.status==='Active')
+    .slice()
+    .sort((a,b)=>(Number(a.display_order||0)-Number(b.display_order||0))||(Number(a.id||0)-Number(b.id||0)))
+    .map(c=>({
+      id:String(c.id),
+      name:c.category_name,
+      type:c.price_type||'Gold',
+      price:Number(c.price_per_gram)||0,
+      image_url:c.image_url||'',
+      source:c.source||'manual',
+      updated_at:c.updated_at||''
+    }));
 }
-const coinI=(k,id)=>`<img class=coin ${id?'id='+id+' ':''}data-k="${k}" src="images/coin-${SILV(k)?'silver':'gold'}.png" alt="" width=30 height=30>`;
-const fm=(k,x)=>x?String(x):'—';
-function ratebar(){if(HEADER_CFG.show_rate_bar===false)return '';const v=grVals(),sel=grSel();
-return `<div class=strip><div class="wrap strip-in"><span class=sa>${esc(HEADER_CFG.strip_text||S.strip)}</span><div class=gr id=gr><button class=grb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleGr(event)">${coinI(sel,'grc')}<span class=grt><span id=grl>${GRL[sel]}</span> - ₹ <b id=grv>${fm(sel,v[sel])}</b></span><svg class=chv viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class=grm role=listbox>${ALLK.map(k=>`<li data-k=${k} role=option onclick="pickGr('${k}')"><span>${coinI(k)}${GRL[k]}</span><b>₹ ${fm(k,v[k])}</b></li>`).join('')}<li class=gs id=gs></li></ul></div></div></div>`}
-function paintRates(flash){const b=$('#grv');if(!b)return;const v=grVals();let sel=grSel();if(!v[sel])sel=['k22','k24','k18','ag'].find(k=>v[k])||'k22';const old=b.textContent;b.textContent=fm(sel,v[sel]);$('#grl').textContent=GRL[sel];
-const c=$('#grc');if(c&&c.dataset.k!=sel){c.dataset.k=sel;c.src='images/coin-'+(SILV(sel)?'silver':'gold')+'.png'}
-document.querySelectorAll('.grm li[data-k]').forEach(li=>{const k=li.dataset.k;li.hidden=!v[k];li.querySelector('b').textContent='₹ '+fm(k,v[k]);li.classList.toggle('on',k==sel);li.setAttribute('aria-selected',k==sel)});
-const d=v.t,tx=d?d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'})+', '+d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'';const g=$('#gs');if(g)g.innerHTML=v.live?`<i class=lv></i>Live market rate · updated ${tx}`:(d?`Counter rate · updated ${tx}`:'Store counter rate');
-if(flash!==false&&old&&old!=b.textContent){b.classList.remove('tick');void b.offsetWidth;b.classList.add('tick')}}
+function grSel(){
+  const cats=grCats();
+  if(!cats.length)return '';
+  if(grCur&&cats.some(c=>c.id===grCur))return grCur;
+  try{
+    const saved=localStorage.getItem('sdj_gr_id');
+    if(saved&&cats.some(c=>c.id===saved))return saved;
+  }catch(e){}
+  return cats[0].id;
+}
+function grLatestMeta(){
+  const cats=grCats();
+  const rm=S.rate_meta||{};
+  let bestTs=0,bestIso=rm.updated_at||'',bestSrc=rm.source||'manual';
+  const parseTs=s=>{
+    if(!s)return null;
+    const d=new Date(String(s).includes('T')?s:String(s).replace(' ','T')+'Z');
+    return isNaN(d.getTime())?null:d;
+  };
+  const baseDt=parseTs(bestIso);
+  if(baseDt)bestTs=baseDt.getTime();
+  for(const c of cats){
+    const d=parseTs(c.updated_at);
+    if(d&&d.getTime()>=bestTs){bestTs=d.getTime();bestIso=c.updated_at;bestSrc=c.source||'manual'}
+  }
+  return {t:parseTs(bestIso),live:bestSrc==='api'};
+}
+function rateImgSrc(cat){
+  const sil=isSilCat(cat);
+  const raw=String((cat&&cat.image_url)||'').trim();
+  if(sil){
+    if(!raw||/coin-gold|coll-gold|about-gold|product-pending/i.test(raw))return COIN_SILVER;
+    return /^(https?:|data:|\/)/.test(raw)?raw:'/'+raw;
+  }
+  if(cat&&cat.type==='Gold'&&/coin-silver|coll-silver|about-silver|silver-pending/i.test(raw))return COIN_GOLD;
+  if(raw)return /^(https?:|data:|\/)/.test(raw)?raw:'/'+raw;
+  return COIN_GOLD;
+}
+function rateFallbackImg(cat){return isSilCat(cat)?'/'+SILVER_PEND:COIN_GOLD}
+const coinI=(cat,id)=>`<img class=coin ${id?'id='+id+' ':''}data-k="${esc(cat?cat.id:'')}" src="${esc(rateImgSrc(cat))}" onerror="this.onerror=null;this.src='${esc(rateFallbackImg(cat))}'" alt="${esc(cat?cat.name:'Rate')}" width=30 height=30>`;
+const fm=x=>{const n=Number(x);return Number.isFinite(n)&&n>0?(Number.isInteger(n)?String(n):n.toFixed(1).replace(/\.0$/,'')):'—'};
+function grMenuHTML(cats,selId){
+  if(!cats.length)return '<li class=gs id=gs>Loading live rates...</li>';
+  return cats.map(c=>`<li data-k="${esc(c.id)}" class="${c.id===selId?'on':''}" aria-selected="${c.id===selId}" role=option onclick="pickGr('${esc(c.id)}')"><span>${coinI(c)}${esc(c.name)}</span><b>₹ ${fm(c.price)}</b></li>`).join('')+'<li class=gs id=gs></li>';
+}
+function ratebar(){
+  if(HEADER_CFG.show_rate_bar===false)return '';
+  const cats=grCats(),selId=grSel(),cur=cats.find(c=>c.id===selId)||cats[0]||null;
+  return `<div class=strip><div class="wrap strip-in"><span class=sa>${esc(HEADER_CFG.strip_text||S.strip)}</span><div class=gr id=gr><button class=grb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleGr(event)">${coinI(cur,'grc')}<span class=grt><span id=grl>${esc(cur?cur.name:'Gold & Silver Rates')}</span> - ₹ <b id=grv>${fm(cur?cur.price:0)}</b></span><svg class=chv viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class=grm id=grm role=listbox>${grMenuHTML(cats,selId)}</ul></div></div></div>`;
+}
+function paintRates(flash){
+  const b=$('#grv'),menu=$('#grm');
+  if(!b)return;
+  const cats=grCats();
+  if(!cats.length){
+    if($('#grl'))$('#grl').textContent='Gold & Silver Rates';
+    b.textContent='—';
+    if(menu)menu.innerHTML='<li class=gs id=gs>Fetching rates...</li>';
+    return;
+  }
+  const selId=grSel(),cur=cats.find(c=>c.id===selId)||cats[0];
+  grCur=cur.id;
+  const old=b.textContent,nextVal=fm(cur.price);
+  b.textContent=nextVal;
+  if($('#grl'))$('#grl').textContent=cur.name;
+  const c=$('#grc');
+  if(c){
+    c.dataset.k=cur.id;
+    c.alt=cur.name;
+    c.onerror=function(){this.onerror=null;this.src=rateFallbackImg(cur)};
+    c.src=rateImgSrc(cur);
+  }
+  if(menu)menu.innerHTML=grMenuHTML(cats,cur.id);
+  const meta=grLatestMeta(),d=meta.t;
+  const tx=d?d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'})+', '+d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'';
+  const g=$('#gs');
+  if(g){
+    g.innerHTML=meta.live
+      ?`<i class=lv></i>Live market rate · Updated ${tx}`
+      :(tx?`Admin-updated rate · Updated ${tx}`:'Admin-updated rate');
+  }
+  if(flash!==false&&old&&old!=='—'&&old!=b.textContent){
+    b.classList.remove('tick');void b.offsetWidth;b.classList.add('tick');
+  }
+}
 function toggleGr(e){e.stopPropagation();const g=$('#gr'),o=g.classList.toggle('open');g.querySelector('.grb').setAttribute('aria-expanded',o)}
-function pickGr(k){grCur=k;try{localStorage.setItem('sdj_gr',k)}catch(e){}paintRates(false);$('#gr').classList.remove('open');startGr()}
-function rotGr(){const g=$('#gr');if(!g||g.classList.contains('open')||document.hidden)return;const v=grVals(),ks=['k24','k22','k18','ag'].filter(k=>v[k]);if(ks.length<2)return;grCur=ks[(ks.indexOf(grSel())+1)%ks.length];paintRates(true);const t=g.querySelector('.grt');if(t){t.classList.remove('sw');void t.offsetWidth;t.classList.add('sw')}}
+function pickGr(k){grCur=String(k);try{localStorage.setItem('sdj_gr_id',String(k))}catch(e){}paintRates(false);$('#gr').classList.remove('open');startGr()}
+function rotGr(){
+  const g=$('#gr');if(!g||g.classList.contains('open')||document.hidden)return;
+  const cats=grCats();if(cats.length<2)return;
+  const idx=cats.findIndex(c=>c.id===grSel());
+  grCur=cats[(idx+1)%cats.length].id;
+  paintRates(true);
+  const t=g.querySelector('.grt');if(t){t.classList.remove('sw');void t.offsetWidth;t.classList.add('sw')}
+}
 function startGr(){clearInterval(grT);grT=setInterval(rotGr,5000)}
 async function liveRates(){
   try{
     const res=await fetch('/api/rates/current',{cache:'no-store'});
     if(!res.ok)return;
     const data=await res.json();
+    if(Array.isArray(data.categories))S.rate_categories=data.categories;
+    if(data.meta)S.rate_meta=data.meta;
     if(data.rate){
       S.rates=Object.assign({},S.rates,data.rate);
       (S.products||[]).forEach(pr=>{if(pr.pricing_mode==='auto'){const cp=computeProdPricing(pr);pr.price=cp.unit_price;pr.pricing_breakdown=cp}});
-      paintRates(true);
     }
+    paintRates(true);
   }catch(e){}
 }
 const TRUST=[['check','BIS Hallmarked','916 Gold Purity'],['gems','Since 2003','Trusted Craftsmanship'],['rings','Zilara Silver','Authorized Dealer'],['design','Custom Designs','Bespoke Jewellery']];
@@ -1018,7 +1104,7 @@ const hl=(t,q)=>{const i=t.toLowerCase().indexOf(q);return i<0?esc(t):esc(t.slic
 function sug(){const inp=$('#sq'),box=$('#sg');if(!inp)return;const q=inp.value.trim().toLowerCase();sgI=-1;if(!q){box.classList.remove('on');box.innerHTML='';return}
 const rank=p=>{const n=(p.name+' '+(p.sku||'')).toLowerCase();return n.startsWith(q)?0:n.split(/[\s&\-–]+/).some(w=>w.startsWith(q))?1:n.includes(q)?2:(q.length>2&&(p.coll+' '+p.cat).toLowerCase().includes(q))?3:9};
 const m=S.products.map(p=>[rank(p),p]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
-box.innerHTML=(m.length?m.map(p=>`<a class=sgi href="#/p/${p.id}" onclick="$('#sg').classList.remove('on')"><img src="${esc(p.imgs[0])}" alt=""><span><b>${hl(p.name,q)}</b><small>${esc(p.cat)}</small></span>${+p.price>0?`<em>${inr(p.price)}</em>`:''}</a>`).join(''):`<div class=sgn>No jewellery found for “${esc(inp.value.trim())}”</div>`)+`<a class="sgi sga" href="#/shop/q:${encodeURIComponent(inp.value.trim())}" onclick="$('#sg').classList.remove('on')">View all results for “${esc(inp.value.trim())}” →</a>`;box.classList.add('on')}
+box.innerHTML=(m.length?m.map(p=>{const fb=prodFallback(p);return `<a class=sgi href="#/p/${p.id}" onclick="$('#sg').classList.remove('on')"><img src="${esc((p.imgs&&p.imgs[0])||fb)}" onerror="this.onerror=null;this.src='${esc(fb)}'" alt=""><span><b>${hl(p.name,q)}</b><small>${esc(p.cat)}</small></span>${+p.price>0?`<em>${inr(p.price)}</em>`:''}</a>`}).join(''):`<div class=sgn>No jewellery found for “${esc(inp.value.trim())}”</div>`)+`<a class="sgi sga" href="#/shop/q:${encodeURIComponent(inp.value.trim())}" onclick="$('#sg').classList.remove('on')">View all results for “${esc(inp.value.trim())}” →</a>`;box.classList.add('on')}
 function sgKey(e){const box=$('#sg'),it=[...box.querySelectorAll('.sgi')];if(e.key=='Escape'){box.classList.remove('on');return}if(!box.classList.contains('on')||!it.length)return;
 if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();sgI=(sgI+(e.key=='ArrowDown'?1:-1)+it.length)%it.length;it.forEach((x,k)=>x.classList.toggle('act',k==sgI));it[sgI].scrollIntoView({block:'nearest'})}
 else if(e.key=='Enter'&&sgI>=0){e.preventDefault();it[sgI].click()}}
@@ -1148,7 +1234,7 @@ const extraSecs=extraList.map(sec=>`<div><h4>${esc(sec.title||'Links')}</h4>${(s
 const fPhs=getHeaderPhones().length?getHeaderPhones():getActivePhones();
 const contactCol=FOOTER_CFG.show_contact!==false?`<div><h4>Visit Us</h4><p class=addr>${esc(AD)}</p>${fPhs.map(p=>`<a href="tel:${esc(p.dial)}">${esc(p.display)}</a>`).join('')}<a href="mailto:${esc(EM)}">${esc(EM)}</a></div>`:'';
 return `<footer${fStyle}><div class=wrap><div><img src="${esc(fLogo)}" alt="Shree Devi Jewellers"><p>${esc(FOOTER_CFG.tagline)}</p>${socLinks.length?`<div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap">${socLinks.map(x=>`<a href="${esc(x[1])}" target=_blank rel=noopener style="color:var(--gold2)">${esc(x[0])}</a>`).join('')}</div>`:''}</div><div><h4>Shop</h4>${S.cats.map(c=>`<a href="#/shop/${encodeURIComponent(c.n)}">${esc(c.n)}</a>`).join('')}</div><div><h4>Company</h4><a href="#/about">About Us</a><a href="#/contact">Contact</a><a href="#/shop/">All Products</a>${(S.pages||[]).slice(0,4).map(pg=>`<a href="#/page/${encodeURIComponent(pg.slug)}">${esc(pg.title)}</a>`).join('')}</div>${contactCol}${extraSecs}</div><div class=cp>${esc(FOOTER_CFG.copyright)}</div></footer>`}
-const card=(p,inn)=>{const out=(p.stock_qty!==undefined&&p.stock_qty<=0);return `<div class="pc rev${inn?' in':''}"><a href="#/p/${p.id}"><div class=ph>${out?'<span class=tag>Out of Stock</span>':(p.feat?'<span class=tag>Bestseller</span>':'')}<img src="${esc(p.imgs[0])}" loading=lazy>${p.imgs[1]?`<img src="${esc(p.imgs[1])}" loading=lazy>`:''}</div></a><button class="heart${wish.includes(p.id)?' on':''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp>+p.price&&+p.price>0?` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>`:''}</div><div class=cb><button class=btn type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button><button class="btn d" type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>`};
+const card=(p,inn)=>{const out=(p.stock_qty!==undefined&&p.stock_qty<=0);const fb=prodFallback(p);const img0=(p.imgs&&p.imgs[0])||fb;const img1=(p.imgs&&p.imgs[1])||'';return `<div class="pc rev${inn?' in':''}"><a href="#/p/${p.id}"><div class=ph>${out?'<span class=tag>Out of Stock</span>':(p.feat?'<span class=tag>Bestseller</span>':'')}<img src="${esc(img0)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>${img1?`<img src="${esc(img1)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>`:''}</div></a><button class="heart${wish.includes(p.id)?' on':''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp>+p.price&&+p.price>0?` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>`:''}</div><div class=cb><button class=btn type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button><button class="btn d" type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>`};
 function paintBadges(){[['#wcnt',wish.length],['#bcnt',cart.length]].forEach(([q,n])=>{const b=$(q);if(!b)return;const ch=b.textContent!=String(n);b.textContent=n;b.hidden=!n;if(ch&&n){b.classList.remove('bump');void b.offsetWidth;b.classList.add('bump')}})}
 function tw(id){const on=!wish.includes(id);wish=on?[...wish,id]:wish.filter(x=>x!=id);sv();
 const hs=document.querySelectorAll('.heart[data-id="'+id+'"]');
@@ -1238,8 +1324,8 @@ acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out 
 else{eb='916 Gold Jewellery';chips=['916 (22K) Hallmarked','Handcrafted','Gifting & Festive'];spec=row('Category',p.cat)+row('Collection',bl?'':p.coll||p.cat)+row('Purity',p.purity)+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg)+row('Availability',out?'Out of Stock':'In Stock ('+(p.stock_qty??10)+')');extra=`<div class=pbox><h4>Why 916 Gold</h4><p>916 (22K) gold is 91.6% pure – rich in colour, BIS hallmarked for assured purity, and a trusted store of value that is treasured across generations.</p></div><div class=pbox><h4>Care Guide</h4><ul><li>Store in a soft pouch, away from other jewellery.</li><li>Remove before bathing, swimming or heavy work.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div>`;acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
 const varHtml=vs.length?`<div style="margin:10px 0"><div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">Select Variant / Size:</div><div style="display:flex;gap:8px;flex-wrap:wrap">${vs.map(v=>`<button type=button class="btn sm pvar-btn ${(selVarName===v.name)?'d':'o2'}" data-v="${esc(v.name)}" onclick="pickProdVariant('${esc(v.name)}')">${esc(v.name)}</button>`).join('')}</div></div>`:'';
 return `<div class=pi><span class=eyebrow>${eb}</span><h1>${esc(p.name)}</h1><div class=pr>${bl?'':(dispPr>0?inr(dispPr):'Enquire')}${+p.mrp>dispPr&&dispPr>0?` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>`:''}</div>${varHtml}<div id=p-breakup>${renderPriceBreakup(p,cp)}</div>${chips?`<div class=pchips>${chips.map(c=>`<span>${c.replace('&','&amp;')}</span>`).join('')}</div>`:''}${ds?`<p class=pdesc>${esc(ds)}</p>`:''}<table class=spec>${spec}</table><div class=acts>${acts}</div>${p.id=='p12'?extra:''}</div>`}
-let curP;function prod(id){const p=S.products.find(x=>x.id==id);curP=p;if(!p)return '<section><div class=wrap>Product not found.</div></section>';const rel=S.products.filter(x=>x.id!=id&&x.cat==p.cat).slice(0,4);
-return `<section><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name?' / '+esc(p.name):''}</p><div class="pd ${kind(p)=='silver'?'sv':kind(p)=='mug'?'mg':''}"><div class=gal><div class=th>${p.imgs.map((m,i)=>`<img src="${esc(m)}" class="${i?'':'on'}" onclick="sw(this)">`).join('')}</div><div class=main id=mn onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat?'<span class=tag>Bestseller</span>':''}<img id=mi src="${esc(p.imgs[0])}"><div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
+let curP;function prod(id){const p=S.products.find(x=>x.id==id);curP=p;if(!p)return '<section><div class=wrap>Product not found.</div></section>';const rel=S.products.filter(x=>x.id!=id&&x.cat==p.cat).slice(0,4);const fb=prodFallback(p);const pImgs=p.imgs&&p.imgs.length?p.imgs:[fb];
+return `<section><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name?' / '+esc(p.name):''}</p><div class="pd ${kind(p)=='silver'?'sv':kind(p)=='mug'?'mg':''}"><div class=gal><div class=th>${pImgs.map((m,i)=>`<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i?'':'on'}" onclick="sw(this)">`).join('')}</div><div class=main id=mn onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat?'<span class=tag>Bestseller</span>':''}<img id=mi src="${esc(pImgs[0])}" onerror="this.onerror=null;this.src='${esc(fb)}'"><div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
 ${pinfo(p)}</div></div></section>
 <section class=peach><div class=wrap><div class=head><h2>You May Also Like</h2></div><div class=grid>${rel.map(p=>card(p)).join('')}</div></div></section>`}
 const sw=e=>{$('#mi').src=e.src;$('#mn').dataset.i=[...e.parentNode.children].indexOf(e);e.parentNode.querySelectorAll('img').forEach(i=>i.classList.toggle('on',i==e))};

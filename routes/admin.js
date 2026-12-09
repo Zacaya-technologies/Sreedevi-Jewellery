@@ -21,11 +21,18 @@ const {
   saveRateApiConfig,
   getLatestRate,
   getRateHistory,
+  isSilverRateCategory,
+  resolveRateImageUrl,
+  getRateCategories,
+  getRateCategoryById,
+  syncCategoriesFromMetalRate,
+  syncMetalRatesFromCategories,
   syncLiveRatesFromApi
 } = require('../services/ratesService');
 const {
   getAllWebsiteContent,
   setWebsiteContent,
+  defaultProductPlaceholder,
   getProducts,
   findProductByAnyId,
   getCategories,
@@ -58,7 +65,7 @@ const router = express.Router();
 const UPLOAD_ROOT = path.resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads');
 fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 
-const ALLOWED_FOLDERS = new Set(['products', 'categories', 'banners', 'content', 'general']);
+const ALLOWED_FOLDERS = new Set(['products', 'categories', 'banners', 'content', 'rates', 'general']);
 const ALLOWED_MIME = new Map([
   ['image/jpeg', '.jpg'],
   ['image/jpg', '.jpg'],
@@ -320,11 +327,12 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
   if (name.length < 1) return res.status(400).json({ error: 'Product name is required.' });
   if (!categoryId) return res.status(400).json({ error: 'Category is required.' });
 
-  const cat = db.prepare('SELECT id FROM categories WHERE id = ?').get(categoryId);
+  const cat = db.prepare('SELECT id, name FROM categories WHERE id = ?').get(categoryId);
   if (!cat) return res.status(400).json({ error: 'Selected category does not exist.' });
 
+  const placeholder = defaultProductPlaceholder(cat.name, b.purity);
   const images = Array.isArray(b.images) ? b.images.map(String).filter(Boolean) : [];
-  const featuredImage = String(b.featured_image || images[0] || 'images/product-pending.jpg');
+  const featuredImage = String(b.featured_image || images[0] || placeholder);
   if (!images.length) images.push(featuredImage);
   if (!images.includes(featuredImage)) images.unshift(featuredImage);
 
@@ -516,8 +524,9 @@ router.post('/products/import/csv', requireRole('super_admin', 'manager', 'edito
         const pubRaw = get('published').toLowerCase();
         const pub = pubRaw === '' ? 1 : (['1', 'true', 'yes'].includes(pubRaw) ? 1 : 0);
         const desc = get('description');
+        const catObj = categories.find(c => c.id === categoryId);
         const imgs = get('images').split('|').map(s => s.trim()).filter(Boolean);
-        if (!imgs.length) imgs.push('images/product-pending.jpg');
+        if (!imgs.length) imgs.push(defaultProductPlaceholder(catObj?.name || catStr, purity));
 
         const existing = sku ? db.prepare('SELECT id FROM products WHERE sku = ? LIMIT 1').get(sku) : null;
         if (existing) {
@@ -671,11 +680,12 @@ router.put('/products/:id', requireRole('super_admin', 'manager', 'editor'), (re
   const categoryId = parseInt(b.category_id ?? existing.category_id, 10);
   if (!name) return res.status(400).json({ error: 'Product name is required.' });
 
-  const cat = db.prepare('SELECT id FROM categories WHERE id = ?').get(categoryId);
+  const cat = db.prepare('SELECT id, name FROM categories WHERE id = ?').get(categoryId);
   if (!cat) return res.status(400).json({ error: 'Selected category does not exist.' });
 
+  const placeholder = defaultProductPlaceholder(cat.name, b.purity ?? existing.purity);
   const images = Array.isArray(b.images) ? b.images.map(String).filter(Boolean) : existing.imgs.slice();
-  const featuredImage = String(b.featured_image || images[0] || 'images/product-pending.jpg');
+  const featuredImage = String(b.featured_image || images[0] || placeholder);
   if (!images.length) images.push(featuredImage);
   if (!images.includes(featuredImage)) images.unshift(featuredImage);
 
@@ -914,10 +924,66 @@ router.delete('/collections/:id', requireRole('super_admin', 'manager'), (req, r
 // ---- Gold & Silver Rate Management ----
 router.get('/rates', (req, res) => {
   res.json({
+    categories: getRateCategories({ activeOnly: false }),
     current: getLatestRate(),
     config: getRateApiConfig(),
     history: getRateHistory(50)
   });
+});
+
+router.post('/rates', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const b = req.body || {};
+  const categoryName = String(b.category_name || '').trim();
+  const priceType = ['Gold', 'Silver', 'Custom'].includes(b.price_type) ? b.price_type : 'Gold';
+  const pricePerGram = Number(b.price_per_gram);
+  const status = b.status === 'Inactive' ? 'Inactive' : 'Active';
+
+  if (categoryName.length < 2) return res.status(400).json({ error: 'Category name is required.' });
+  if (!Number.isFinite(pricePerGram) || pricePerGram <= 0) {
+    return res.status(400).json({ error: 'Price per gram must be greater than zero.' });
+  }
+
+  const maxOrder = db.prepare('SELECT COALESCE(MAX(display_order), 0) AS m FROM rate_categories').get().m;
+  const displayOrder = b.display_order !== undefined && b.display_order !== '' ? parseInt(b.display_order, 10) || 0 : maxOrder + 1;
+  const rawImg = String(b.image_url || '').trim();
+  if (isSilverRateCategory(priceType, categoryName) && /coin-gold|coll-gold|about-gold|product-pending/i.test(rawImg)) {
+    return res.status(400).json({ error: 'Gold images cannot be assigned to a Silver rate category.' });
+  }
+  const imageUrl = resolveRateImageUrl(rawImg, priceType, categoryName);
+
+  try {
+    const info = db.prepare(`
+      INSERT INTO rate_categories (category_name, price_type, price_per_gram, status, display_order, image_url, source, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, datetime('now'))
+    `).run(categoryName, priceType, pricePerGram, status, displayOrder, imageUrl, req.admin.name);
+    const created = getRateCategoryById(Number(info.lastInsertRowid));
+    const current = syncMetalRatesFromCategories(req.admin.name, 'manual', `Added rate category "${categoryName}"`);
+    const prevCfg = getRateApiConfig();
+    saveRateApiConfig({ ...prevCfg, manual_override: true, last_manual_update_at: new Date().toISOString() });
+    logActivity({ admin: req.admin, action: 'CREATE_RATE_CATEGORY', entityType: 'rate_categories', entityId: created.id, details: `Added "${categoryName}" (${priceType}) at ${inrText(pricePerGram)}/g [${status}]`, ip: req.ip });
+    res.status(201).json({
+      rate: created,
+      categories: getRateCategories({ activeOnly: false }),
+      current,
+      history: getRateHistory(50)
+    });
+  } catch (err) {
+    if (String(err.message).includes('UNIQUE')) {
+      return res.status(409).json({ error: `Rate category "${categoryName}" already exists.` });
+    }
+    throw err;
+  }
+});
+
+router.patch('/rates/reorder', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const orderedIds = Array.isArray(req.body?.ordered_ids) ? req.body.ordered_ids : [];
+  if (!orderedIds.length) return res.status(400).json({ error: 'ordered_ids array is required.' });
+  transaction(() => {
+    const stmt = db.prepare(`UPDATE rate_categories SET display_order = ? WHERE id = ?`);
+    orderedIds.forEach((cid, idx) => stmt.run(idx + 1, Number(cid)));
+  });
+  logActivity({ admin: req.admin, action: 'REORDER_RATE_CATEGORIES', entityType: 'rate_categories', details: `Reordered ${orderedIds.length} rate categories`, ip: req.ip });
+  res.json({ categories: getRateCategories({ activeOnly: false }) });
 });
 
 router.post('/rates/manual', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
@@ -961,6 +1027,7 @@ router.post('/rates/manual', requireRole('super_admin', 'manager', 'editor'), (r
   );
 
   const rate = db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
+  syncCategoriesFromMetalRate(rate, req.admin.name, 'manual');
   const prevCfg = getRateApiConfig();
   const nextManualOverride = b.manual_override === false ? false : true;
   const nextCfg = {
@@ -970,7 +1037,7 @@ router.post('/rates/manual', requireRole('super_admin', 'manager', 'editor'), (r
   };
   saveRateApiConfig(nextCfg);
   logActivity({ admin: req.admin, action: 'UPDATE_RATES', entityType: 'metal_rates', entityId: rate.id, details: `Manual rate update: 22K=${inrText(g22)}/g, Silver=${inrText(silver1g)}/g (manual_override=${nextManualOverride})`, ip: req.ip });
-  res.status(201).json({ rate, config: nextCfg, history: getRateHistory(50) });
+  res.status(201).json({ rate, categories: getRateCategories({ activeOnly: false }), config: nextCfg, history: getRateHistory(50) });
 });
 
 router.post('/rates/api-config', requireRole('super_admin', 'manager'), (req, res) => {
@@ -996,7 +1063,85 @@ router.post('/rates/sync', requireRole('super_admin', 'manager', 'editor'), asyn
     return res.status(result.skipped ? 409 : 502).json({ error: result.error, config: getRateApiConfig() });
   }
   logActivity({ admin: req.admin, action: 'SYNC_RATES_API', entityType: 'metal_rates', entityId: result.rate.id, details: `Synced live rates from API: 22K=${inrText(result.rate.gold_22k)}/g`, ip: req.ip });
-  res.json({ ok: true, rate: result.rate, config: getRateApiConfig(), history: getRateHistory(50) });
+  res.json({ ok: true, rate: result.rate, categories: getRateCategories({ activeOnly: false }), config: getRateApiConfig(), history: getRateHistory(50) });
+});
+
+router.get('/rates/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: 'Invalid rate category ID.' });
+  const rate = getRateCategoryById(id);
+  if (!rate) return res.status(404).json({ error: 'Rate category not found.' });
+  res.json({ rate });
+});
+
+const handleUpdateRateCategory = (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = getRateCategoryById(id);
+  if (!existing) return res.status(404).json({ error: 'Rate category not found.' });
+
+  const b = req.body || {};
+  const categoryName = String(b.category_name ?? existing.category_name).trim();
+  const priceType = b.price_type && ['Gold', 'Silver', 'Custom'].includes(b.price_type) ? b.price_type : existing.price_type;
+  const pricePerGram = b.price_per_gram !== undefined ? Number(b.price_per_gram) : Number(existing.price_per_gram);
+  const status = b.status && ['Active', 'Inactive'].includes(b.status) ? b.status : existing.status;
+  const displayOrder = b.display_order !== undefined ? (parseInt(b.display_order, 10) || 0) : existing.display_order;
+
+  if (categoryName.length < 2) return res.status(400).json({ error: 'Category name is required.' });
+  if (!Number.isFinite(pricePerGram) || pricePerGram <= 0) {
+    return res.status(400).json({ error: 'Price per gram must be greater than zero.' });
+  }
+
+  const rawImg = b.image_url !== undefined ? String(b.image_url || '').trim() : existing.image_url;
+  if (b.image_url !== undefined && isSilverRateCategory(priceType, categoryName) && /coin-gold|coll-gold|about-gold|product-pending/i.test(rawImg)) {
+    return res.status(400).json({ error: 'Gold images cannot be assigned to a Silver rate category.' });
+  }
+  const imageUrl = resolveRateImageUrl(rawImg, priceType, categoryName);
+
+  try {
+    db.prepare(`
+      UPDATE rate_categories
+      SET category_name = ?, price_type = ?, price_per_gram = ?, status = ?, display_order = ?, image_url = ?,
+          source = 'manual', updated_by = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(categoryName, priceType, pricePerGram, status, displayOrder, imageUrl, req.admin.name, id);
+    const updated = getRateCategoryById(id);
+    const current = syncMetalRatesFromCategories(req.admin.name, 'manual', `Updated "${categoryName}" to Rs. ${pricePerGram}/g (${status})`);
+    const prevCfg = getRateApiConfig();
+    const nextCfg = { ...prevCfg, manual_override: true, last_manual_update_at: new Date().toISOString() };
+    saveRateApiConfig(nextCfg);
+    logActivity({ admin: req.admin, action: 'UPDATE_RATE_CATEGORY', entityType: 'rate_categories', entityId: id, details: `Updated "${categoryName}" = ${inrText(pricePerGram)}/g [${status}]`, ip: req.ip });
+    res.json({
+      rate: updated,
+      categories: getRateCategories({ activeOnly: false }),
+      current,
+      config: nextCfg,
+      history: getRateHistory(50)
+    });
+  } catch (err) {
+    if (String(err.message).includes('UNIQUE')) {
+      return res.status(409).json({ error: `Rate category "${categoryName}" already exists.` });
+    }
+    throw err;
+  }
+};
+
+router.put('/rates/:id', requireRole('super_admin', 'manager', 'editor'), handleUpdateRateCategory);
+router.patch('/rates/:id', requireRole('super_admin', 'manager', 'editor'), handleUpdateRateCategory);
+
+router.delete('/rates/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = getRateCategoryById(id);
+  if (!existing) return res.status(404).json({ error: 'Rate category not found.' });
+
+  db.prepare('DELETE FROM rate_categories WHERE id = ?').run(id);
+  const current = syncMetalRatesFromCategories(req.admin.name, 'manual', `Deleted rate category "${existing.category_name}"`);
+  logActivity({ admin: req.admin, action: 'DELETE_RATE_CATEGORY', entityType: 'rate_categories', entityId: id, details: `Deleted rate category "${existing.category_name}"`, ip: req.ip });
+  res.json({
+    ok: true,
+    categories: getRateCategories({ activeOnly: false }),
+    current,
+    history: getRateHistory(50)
+  });
 });
 
 // ---- Order Management ----

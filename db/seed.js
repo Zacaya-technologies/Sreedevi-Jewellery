@@ -201,6 +201,55 @@ function seedDatabase() {
         'https://www.google.com/maps/dir/?api=1&destination=11.017184554708367,76.96559097424228'
       );
     }
+
+    // 10. Seed default 3 Rate Categories into rate_categories if empty, and backfill explicit Gold vs Silver images
+    const rcCount = db.prepare('SELECT COUNT(*) AS c FROM rate_categories').get().c;
+    if (rcCount === 0) {
+      const latestR = db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get();
+      const insRc = db.prepare(`
+        INSERT INTO rate_categories (category_name, price_type, price_per_gram, status, display_order, image_url, source, updated_by, updated_at)
+        VALUES (?, ?, ?, 'Active', ?, ?, ?, ?, COALESCE(?, datetime('now')))
+      `);
+      const src = latestR?.source === 'api' ? 'api' : 'manual';
+      const by = latestR?.updated_by || 'System';
+      const at = latestR?.updated_at || null;
+      insRc.run('GOLD 22 KT / 1g', 'Gold', Number(latestR?.gold_22k) || 11770, 1, '/images/coin-gold.png', src, by, at);
+      insRc.run('GOLD 18 KT / 1g', 'Gold', Number(latestR?.gold_18k) || 9630, 2, '/images/coin-gold.png', src, by, at);
+      insRc.run('SILVER / 1g', 'Silver', Number(latestR?.silver_1g) || 105, 3, '/images/coin-silver.png', src, by, at);
+    } else {
+      db.prepare(`
+        UPDATE rate_categories
+        SET image_url = '/images/coin-silver.png'
+        WHERE (price_type = 'Silver' OR UPPER(category_name) LIKE '%SILVER%')
+          AND (image_url = '' OR image_url LIKE '%coin-gold%')
+      `).run();
+      db.prepare(`
+        UPDATE rate_categories
+        SET image_url = '/images/coin-gold.png'
+        WHERE price_type = 'Gold' AND UPPER(category_name) NOT LIKE '%SILVER%'
+          AND (image_url = '' OR image_url LIKE '%coin-silver%')
+      `).run();
+    }
+
+    // Ensure Silver category products never show gold-background product-pending.jpg as placeholder
+    db.prepare(`
+      UPDATE products
+      SET featured_image = 'images/silver-pending.svg'
+      WHERE category_id IN (SELECT id FROM categories WHERE LOWER(name) LIKE '%silver%')
+        AND (featured_image = '' OR featured_image = 'images/product-pending.jpg')
+    `).run();
+    db.prepare(`
+      UPDATE product_images
+      SET image_url = 'images/silver-pending.svg'
+      WHERE product_id IN (
+        SELECT p.id FROM products p JOIN categories c ON c.id = p.category_id
+        WHERE LOWER(c.name) LIKE '%silver%'
+      ) AND image_url = 'images/product-pending.jpg'
+    `).run();
+    db.prepare(`
+      INSERT OR IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
+      VALUES ('silver-pending.svg', 'silver-pending.svg', 'images/silver-pending.svg', 'image/svg+xml', 1100, 'content', 'Silver image placeholder', 1)
+    `).run();
   });
       }
     }
@@ -658,6 +707,55 @@ function seedDatabase() {
         'https://www.google.com/maps/dir/?api=1&destination=11.017184554708367,76.96559097424228'
       );
     }
+
+    // 10. Seed default 3 Rate Categories into rate_categories if empty, and backfill explicit Gold vs Silver images
+    const rcCount = db.prepare('SELECT COUNT(*) AS c FROM rate_categories').get().c;
+    if (rcCount === 0) {
+      const latestR = db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get();
+      const insRc = db.prepare(`
+        INSERT INTO rate_categories (category_name, price_type, price_per_gram, status, display_order, image_url, source, updated_by, updated_at)
+        VALUES (?, ?, ?, 'Active', ?, ?, ?, ?, COALESCE(?, datetime('now')))
+      `);
+      const src = latestR?.source === 'api' ? 'api' : 'manual';
+      const by = latestR?.updated_by || 'System';
+      const at = latestR?.updated_at || null;
+      insRc.run('GOLD 22 KT / 1g', 'Gold', Number(latestR?.gold_22k) || 11770, 1, '/images/coin-gold.png', src, by, at);
+      insRc.run('GOLD 18 KT / 1g', 'Gold', Number(latestR?.gold_18k) || 9630, 2, '/images/coin-gold.png', src, by, at);
+      insRc.run('SILVER / 1g', 'Silver', Number(latestR?.silver_1g) || 105, 3, '/images/coin-silver.png', src, by, at);
+    } else {
+      db.prepare(`
+        UPDATE rate_categories
+        SET image_url = '/images/coin-silver.png'
+        WHERE (price_type = 'Silver' OR UPPER(category_name) LIKE '%SILVER%')
+          AND (image_url = '' OR image_url LIKE '%coin-gold%')
+      `).run();
+      db.prepare(`
+        UPDATE rate_categories
+        SET image_url = '/images/coin-gold.png'
+        WHERE price_type = 'Gold' AND UPPER(category_name) NOT LIKE '%SILVER%'
+          AND (image_url = '' OR image_url LIKE '%coin-silver%')
+      `).run();
+    }
+
+    // Ensure Silver category products never show gold-background product-pending.jpg as placeholder
+    db.prepare(`
+      UPDATE products
+      SET featured_image = 'images/silver-pending.svg'
+      WHERE category_id IN (SELECT id FROM categories WHERE LOWER(name) LIKE '%silver%')
+        AND (featured_image = '' OR featured_image = 'images/product-pending.jpg')
+    `).run();
+    db.prepare(`
+      UPDATE product_images
+      SET image_url = 'images/silver-pending.svg'
+      WHERE product_id IN (
+        SELECT p.id FROM products p JOIN categories c ON c.id = p.category_id
+        WHERE LOWER(c.name) LIKE '%silver%'
+      ) AND image_url = 'images/product-pending.jpg'
+    `).run();
+    db.prepare(`
+      INSERT OR IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
+      VALUES ('silver-pending.svg', 'silver-pending.svg', 'images/silver-pending.svg', 'image/svg+xml', 1100, 'content', 'Silver image placeholder', 1)
+    `).run();
   });
 
   console.log('Seed completed successfully. Extracted assets:', extracted.length);

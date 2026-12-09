@@ -11,7 +11,7 @@ const {
   createCustomerSession,
   getCustomerFromRequest
 } = require('../middleware/auth');
-const { getLatestRate, getRateApiConfig } = require('../services/ratesService');
+const { getLatestRate, getRateApiConfig, getRateCategories, getRateCategoryById, getLatestRateMeta } = require('../services/ratesService');
 const {
   getStorefrontPayload,
   getProducts,
@@ -148,15 +148,39 @@ router.get('/pages/:slug', (req, res) => {
   }
 });
 
+router.get('/rates', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const rates = getRateCategories({ activeOnly: true });
+    const meta = getLatestRateMeta();
+    res.json({ rates, meta });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch active rates' });
+  }
+});
+
 router.get('/rates/current', (req, res) => {
   try {
     res.set('Cache-Control', 'no-store');
     const rate = getLatestRate();
     const config = getRateApiConfig();
-    res.json({ rate, config });
+    const categories = getRateCategories({ activeOnly: true });
+    const meta = getLatestRateMeta();
+    res.json({ rate, config, categories, meta });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch current rates' });
   }
+});
+
+router.get('/rates/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: 'Invalid rate ID.' });
+  const row = getRateCategoryById(id);
+  if (!row || row.status !== 'Active') {
+    return res.status(404).json({ error: 'Rate category not found.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ rate: row });
 });
 
 router.get('/showrooms', (req, res) => {

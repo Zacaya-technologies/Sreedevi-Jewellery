@@ -1,5 +1,5 @@
 const { db } = require('../db/database');
-const { getLatestRate, getRateApiConfig } = require('./ratesService');
+const { getLatestRate, getRateApiConfig, getRateCategories, getLatestRateMeta } = require('./ratesService');
 const { getPublicRazorpayInfo } = require('./razorpayService');
 const { getStoreSettings, calculateProductPricing, parseVariants } = require('./pricingService');
 
@@ -24,12 +24,30 @@ function setWebsiteContent(key, value) {
   `).run(key, JSON.stringify(value));
 }
 
+function isSilverEntity(categoryName = '', purity = '') {
+  return /silver/i.test(String(categoryName || '')) || /silver/i.test(String(purity || ''));
+}
+
+function defaultProductPlaceholder(categoryName = '', purity = '') {
+  return isSilverEntity(categoryName, purity) ? 'images/silver-pending.svg' : 'images/product-pending.jpg';
+}
+
 function formatProductRow(row, imageRows, latestRate = null, storeSettings = null) {
-  const imgs = (imageRows || []).map(im => im.image_url);
-  if (row.featured_image && !imgs.includes(row.featured_image)) {
-    imgs.unshift(row.featured_image);
+  const placeholder = defaultProductPlaceholder(row.category_name, row.purity);
+  const silverProd = isSilverEntity(row.category_name, row.purity);
+  const sanitizeImg = u => {
+    const s = String(u || '').trim();
+    if (!s) return placeholder;
+    if (silverProd && /product-pending\.jpg$/i.test(s)) return 'images/silver-pending.svg';
+    return s;
+  };
+  const imgs = (imageRows || []).map(im => sanitizeImg(im.image_url));
+  const rawFeat = row.featured_image ? sanitizeImg(row.featured_image) : '';
+  if (rawFeat && !imgs.includes(rawFeat)) {
+    imgs.unshift(rawFeat);
   }
-  if (!imgs.length) imgs.push('images/product-pending.jpg');
+  if (!imgs.length) imgs.push(placeholder);
+  const uniqueImgs = [...new Set(imgs)];
 
   let meta = {};
   try {
@@ -80,8 +98,8 @@ function formatProductRow(row, imageRows, latestRate = null, storeSettings = nul
     is_featured: !!row.is_featured,
     feat: !!row.is_featured,
     is_published: !!row.is_published,
-    featured_image: row.featured_image || imgs[0],
-    imgs,
+    featured_image: rawFeat || uniqueImgs[0],
+    imgs: uniqueImgs,
     meta,
     sales_count: Number(row.sales_count || 0),
     created_at: row.created_at,
@@ -184,8 +202,8 @@ function getCategories({ activeOnly = false } = {}) {
     slug: c.slug,
     description: c.description,
     d: c.description,
-    banner_image: c.banner_image || 'images/i5.jpg',
-    img: c.banner_image || 'images/i5.jpg',
+    banner_image: c.banner_image || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
+    img: c.banner_image || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
     display_order: c.display_order,
     is_active: !!c.is_active,
     product_count: c.product_count,
@@ -357,6 +375,8 @@ function getStorefrontPayload() {
   const products = getProducts({ publishedOnly: true });
   const latestRate = getLatestRate();
   const rateConfig = getRateApiConfig();
+  const rateCategories = getRateCategories({ activeOnly: true });
+  const rateMeta = getLatestRateMeta();
   const content = getAllWebsiteContent();
   const menus = getNavMenus({ visibleOnly: true });
   const curatedCollections = getCuratedCollections({ visibleOnly: true });
@@ -404,6 +424,8 @@ function getStorefrontPayload() {
       gstin_configured: Boolean(storeSettings.gstin && storeSettings.legal_name && storeSettings.address)
     },
     featured_ids: content.featured_product_ids || null,
+    rate_categories: rateCategories,
+    rate_meta: rateMeta,
     rates: latestRate ? {
       gold_24k: latestRate.gold_24k,
       gold_22k: latestRate.gold_22k,
@@ -429,6 +451,8 @@ function getStorefrontPayload() {
 module.exports = {
   getAllWebsiteContent,
   setWebsiteContent,
+  isSilverEntity,
+  defaultProductPlaceholder,
   getProducts,
   findProductByAnyId,
   getCategories,
