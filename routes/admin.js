@@ -1527,13 +1527,23 @@ router.put('/content', requireRole('super_admin', 'manager', 'editor'), (req, re
           setWebsiteContent(k, merged);
         } else if (k === 'product_detail_visibility' && v && typeof v === 'object') {
           const prev = getAllWebsiteContent().product_detail_visibility || {};
+          const mergedByCat = { ...(prev.by_category || {}) };
+          if (v.by_category && typeof v.by_category === 'object') {
+            for (const [cid, cfg] of Object.entries(v.by_category)) {
+              if (!cfg || typeof cfg !== 'object') continue;
+              const prevCat = mergedByCat[String(cid)] || { stock: false, gram: true };
+              mergedByCat[String(cid)] = {
+                stock: cfg.stock !== undefined ? Boolean(cfg.stock) : Boolean(prevCat.stock),
+                gram: cfg.gram !== undefined ? Boolean(cfg.gram) : Boolean(prevCat.gram)
+              };
+            }
+          }
           setWebsiteContent(k, {
             category: v.category !== undefined ? Boolean(v.category) : Boolean(prev.category),
             purity: v.purity !== undefined ? Boolean(v.purity) : Boolean(prev.purity),
             sku: v.sku !== undefined ? Boolean(v.sku) : Boolean(prev.sku),
-            weight: v.weight !== undefined ? Boolean(v.weight) : Boolean(prev.weight),
             style: v.style !== undefined ? Boolean(v.style) : Boolean(prev.style),
-            stock: v.stock !== undefined ? Boolean(v.stock) : Boolean(prev.stock)
+            by_category: mergedByCat
           });
         } else if (k === 'header_config' && v && typeof v === 'object') {
           const prev = getAllWebsiteContent().header_config || {};

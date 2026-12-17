@@ -358,9 +358,13 @@
         state.collections = cats.collections;
         state.content = cRes.content || state.content;
       } else if (tab === 'categories') {
-        const cats = await api('/api/admin/categories');
+        const [cats, cRes] = await Promise.all([
+          api('/api/admin/categories'),
+          api('/api/admin/content')
+        ]);
         state.categories = cats.categories;
         state.collections = cats.collections;
+        state.content = cRes.content || state.content;
       } else if (tab === 'rates') {
         state.rates = await api('/api/admin/rates');
       } else if (tab === 'orders') {
@@ -1170,18 +1174,25 @@
     });
   }
 
+  function getCatVis(pdv, catId) {
+    const byCat = pdv?.by_category || {};
+    const entry = byCat[String(catId)];
+    if (entry && typeof entry === 'object') {
+      return { stock: Boolean(entry.stock), gram: Boolean(entry.gram) };
+    }
+    return { stock: false, gram: true };
+  }
+
   function renderProducts() {
     const selCount = state.selectedProducts.size;
     const pdv = state.content?.product_detail_visibility || {
-      category: true, purity: true, sku: true, weight: true, style: false, stock: false
+      category: true, purity: true, sku: true, style: false, by_category: {}
     };
     const pdvFields = [
       ['category', 'Category', 'e.g. Mugappu Chain'],
       ['purity', 'Purity', 'e.g. Polished Gold'],
       ['sku', 'SKU', 'e.g. GPSMCH004'],
-      ['weight', 'Approx. Weight', 'e.g. 31.3 g'],
-      ['style', 'Style', 'Existing style value'],
-      ['stock', 'Stock', 'Existing stock / availability']
+      ['style', 'Style', 'Existing style value']
     ];
     return `
       <div class="panel" style="margin-bottom:18px">
@@ -1190,8 +1201,8 @@
           <button class="btn btn-plum btn-sm" id="save-pdv-btn">Save Visibility Settings</button>
         </div>
         <div class="panel-body">
-          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Control independently which product specifications appear on customer-facing product pages. Hiding a field keeps all stored database product data intact.</p>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Control independently which specifications appear on customer-facing product pages. Stock &amp; Gram visibility are configured independently per category below. Hiding a field keeps all stored database product data intact.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px;margin-bottom:16px">
             ${pdvFields.map(([k, lbl, ex]) => `
               <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px;cursor:pointer">
                 <span>
@@ -1204,6 +1215,41 @@
                 </span>
               </label>
             `).join('')}
+          </div>
+
+          <h4 style="font-size:13.5px;color:var(--plum);margin:4px 0 8px">Category-Wise Stock &amp; Gram Visibility</h4>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Stock Visibility</th>
+                  <th>Gram Visibility</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${state.categories.length ? state.categories.map(c => {
+                  const cv = getCatVis(pdv, c.id);
+                  return `
+                    <tr>
+                      <td><b>${esc(c.name)}</b> <small style="color:var(--mut)">(${c.product_count || 0} products)</small></td>
+                      <td>
+                        <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+                          <input type="checkbox" class="pdv-cat-chk" data-cid="${c.id}" data-field="stock" ${cv.stock ? 'checked' : ''} style="width:auto">
+                          <span class="badge ${cv.stock ? 'b-ok' : 'b-warn'} pdv-cat-badge" data-cid="${c.id}" data-field="stock">${cv.stock ? 'Show' : 'Hide'}</span>
+                        </label>
+                      </td>
+                      <td>
+                        <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+                          <input type="checkbox" class="pdv-cat-chk" data-cid="${c.id}" data-field="gram" ${cv.gram ? 'checked' : ''} style="width:auto">
+                          <span class="badge ${cv.gram ? 'b-ok' : 'b-warn'} pdv-cat-badge" data-cid="${c.id}" data-field="gram">${cv.gram ? 'Show' : 'Hide'}</span>
+                        </label>
+                      </td>
+                    </tr>
+                  `;
+                }).join('') : '<tr><td colspan="3" style="text-align:center;color:var(--mut)">No categories found.</td></tr>'}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -1303,15 +1349,30 @@
         }
       };
     });
+    root.querySelectorAll('.pdv-cat-chk').forEach(chk => {
+      chk.onchange = () => {
+        const b = root.querySelector(`.pdv-cat-badge[data-cid="${chk.dataset.cid}"][data-field="${chk.dataset.field}"]`);
+        if (b) {
+          b.textContent = chk.checked ? 'Show' : 'Hide';
+          b.className = `badge ${chk.checked ? 'b-ok' : 'b-warn'} pdv-cat-badge`;
+        }
+      };
+    });
     const savePdv = document.getElementById('save-pdv-btn');
     if (savePdv) {
       savePdv.onclick = async () => {
-        const nextPdv = {};
+        const nextByCat = { ...(state.content?.product_detail_visibility?.by_category || {}) };
+        root.querySelectorAll('.pdv-cat-chk').forEach(chk => {
+          const cid = String(chk.dataset.cid);
+          nextByCat[cid] = nextByCat[cid] || { stock: false, gram: true };
+          nextByCat[cid][chk.dataset.field] = chk.checked;
+        });
+        const nextPdv = { by_category: nextByCat };
         root.querySelectorAll('.pdv-chk').forEach(chk => { nextPdv[chk.dataset.k] = chk.checked; });
         try {
           const res = await api('/api/admin/content', { method: 'PUT', body: { product_detail_visibility: nextPdv } });
           state.content = res.content;
-          toast('Product detail visibility settings saved');
+          toast('Product detail & category visibility settings saved');
           render();
         } catch (err) { toast(err.message, true); }
       };
@@ -1446,6 +1507,7 @@
   function openCategoryModal(cat) {
     const c = cat || { name: '', description: '', banner_image: 'images/i5.jpg', display_order: state.categories.length + 1, is_active: true };
     let bannerImg = c.banner_image || 'images/i5.jpg';
+    const cv = cat ? getCatVis(state.content?.product_detail_visibility, cat.id) : { stock: false, gram: true };
 
     openModal(cat ? `Edit Category: ${c.name}` : 'Add New Category', `
       <form id="cat-form" class="form-grid">
@@ -1472,6 +1534,8 @@
         <div class="field full">
           <div class="check-row">
             <label><input type="checkbox" name="is_active" ${c.is_active !== false ? 'checked' : ''}> Active on Website</label>
+            <label><input type="checkbox" name="vis_stock" ${cv.stock ? 'checked' : ''}> Show Stock on Product Page</label>
+            <label><input type="checkbox" name="vis_gram" ${cv.gram ? 'checked' : ''}> Show Gram on Product Page</label>
           </div>
         </div>
         <div class="full" style="display:flex;gap:10px;justify-content:flex-end">
@@ -1505,8 +1569,30 @@
             banner_image: bannerImg,
             is_active: f.is_active.checked
           };
-          if (cat) await api(`/api/admin/categories/${cat.id}`, { method: 'PUT', body: payload });
-          else await api('/api/admin/categories', { method: 'POST', body: payload });
+          let savedCat = cat;
+          if (cat) {
+            const res = await api(`/api/admin/categories/${cat.id}`, { method: 'PUT', body: payload });
+            savedCat = res.category || cat;
+          } else {
+            const res = await api('/api/admin/categories', { method: 'POST', body: payload });
+            savedCat = res.category;
+          }
+          if (savedCat && savedCat.id) {
+            const cRes = await api('/api/admin/content', {
+              method: 'PUT',
+              body: {
+                product_detail_visibility: {
+                  by_category: {
+                    [String(savedCat.id)]: {
+                      stock: Boolean(f.vis_stock?.checked),
+                      gram: Boolean(f.vis_gram?.checked)
+                    }
+                  }
+                }
+              }
+            });
+            state.content = cRes.content;
+          }
           toast('Category saved');
           closeModal();
           await loadTabData('categories');
@@ -1516,6 +1602,7 @@
   }
 
   function renderCategories() {
+    const pdv = state.content?.product_detail_visibility || { by_category: {} };
     return `
       <div class="panel">
         <div class="panel-head">
@@ -1524,9 +1611,11 @@
         </div>
         <div class="tbl-wrap">
           <table class="tbl">
-            <thead><tr><th>Order</th><th>Banner</th><th>Category Name</th><th>Description</th><th>Products</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Order</th><th>Banner</th><th>Category Name</th><th>Description</th><th>Products</th><th>Stock Visibility</th><th>Gram Visibility</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              ${state.categories.map((c, idx) => `
+              ${state.categories.map((c, idx) => {
+                const cv = getCatVis(pdv, c.id);
+                return `
                 <tr>
                   <td>
                     <div style="display:flex;align-items:center;gap:4px">
@@ -1539,6 +1628,18 @@
                   <td><b>${esc(c.name)}</b></td>
                   <td>${esc(c.description || '—')}</td>
                   <td>${c.product_count}</td>
+                  <td>
+                    <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer">
+                      <input type="checkbox" class="cat-vis-chk" data-cid="${c.id}" data-field="stock" ${cv.stock ? 'checked' : ''} style="width:auto">
+                      <span class="badge ${cv.stock ? 'b-ok' : 'b-warn'}">${cv.stock ? 'Show' : 'Hide'}</span>
+                    </label>
+                  </td>
+                  <td>
+                    <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer">
+                      <input type="checkbox" class="cat-vis-chk" data-cid="${c.id}" data-field="gram" ${cv.gram ? 'checked' : ''} style="width:auto">
+                      <span class="badge ${cv.gram ? 'b-ok' : 'b-warn'}">${cv.gram ? 'Show' : 'Hide'}</span>
+                    </label>
+                  </td>
                   <td><span class="badge ${c.is_active ? 'b-ok' : 'b-err'}">${c.is_active ? 'Enabled' : 'Disabled'}</span></td>
                   <td>
                     <div style="display:flex;gap:6px">
@@ -1547,7 +1648,8 @@
                     </div>
                   </td>
                 </tr>
-              `).join('')}
+              `;
+              }).join('')}
             </tbody>
           </table>
         </div>
@@ -1575,6 +1677,29 @@
 
   function bindCategoriesEvents() {
     document.getElementById('btn-add-cat').onclick = () => openCategoryModal(null);
+    root.querySelectorAll('.cat-vis-chk').forEach(chk => {
+      chk.onchange = async () => {
+        const cid = String(chk.dataset.cid);
+        const field = chk.dataset.field;
+        const checked = chk.checked;
+        try {
+          const res = await api('/api/admin/content', {
+            method: 'PUT',
+            body: {
+              product_detail_visibility: {
+                by_category: { [cid]: { [field]: checked } }
+              }
+            }
+          });
+          state.content = res.content;
+          toast(`Category ${field === 'stock' ? 'Stock' : 'Gram'} visibility set to ${checked ? 'Show' : 'Hide'}`);
+          render();
+        } catch (err) {
+          chk.checked = !checked;
+          toast(err.message, true);
+        }
+      };
+    });
     root.querySelectorAll('.edit-cat').forEach(b => {
       b.onclick = () => openCategoryModal(state.categories.find(c => c.id === Number(b.dataset.id)));
     });
