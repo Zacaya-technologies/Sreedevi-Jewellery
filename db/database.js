@@ -111,16 +111,39 @@ function initSchema() {
     CREATE TABLE IF NOT EXISTS orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_number TEXT NOT NULL UNIQUE,
+      invoice_number TEXT NOT NULL DEFAULT '',
+      invoice_generated_at TEXT,
       customer_id INTEGER NOT NULL,
       customer_name TEXT NOT NULL,
       customer_email TEXT NOT NULL DEFAULT '',
       customer_phone TEXT NOT NULL,
       shipping_address TEXT NOT NULL DEFAULT '',
       subtotal REAL NOT NULL DEFAULT 0,
+      coupon_code TEXT NOT NULL DEFAULT '',
+      discount_amount REAL NOT NULL DEFAULT 0,
+      shipping_amount REAL NOT NULL DEFAULT 0,
+      gst_amount REAL NOT NULL DEFAULT 0,
+      gst_pct REAL NOT NULL DEFAULT 0,
       total_amount REAL NOT NULL DEFAULT 0,
       payment_method TEXT NOT NULL DEFAULT 'Showroom / COD',
-      payment_status TEXT NOT NULL DEFAULT 'Pending' CHECK(payment_status IN ('Pending', 'Paid', 'Failed', 'Refunded')),
-      order_status TEXT NOT NULL DEFAULT 'Pending' CHECK(order_status IN ('Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled')),
+      payment_status TEXT NOT NULL DEFAULT 'Pending' CHECK(payment_status IN ('Pending', 'Paid', 'Failed', 'Partially Refunded', 'Refunded')),
+      order_status TEXT NOT NULL DEFAULT 'New' CHECK(order_status IN ('Pending', 'New', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned', 'Refunded')),
+      payment_gateway TEXT NOT NULL DEFAULT 'manual',
+      razorpay_order_id TEXT NOT NULL DEFAULT '',
+      razorpay_payment_id TEXT NOT NULL DEFAULT '',
+      razorpay_signature TEXT NOT NULL DEFAULT '',
+      refund_id TEXT NOT NULL DEFAULT '',
+      refund_amount REAL NOT NULL DEFAULT 0,
+      refund_status TEXT NOT NULL DEFAULT 'None',
+      courier_name TEXT NOT NULL DEFAULT '',
+      tracking_id TEXT NOT NULL DEFAULT '',
+      tracking_url TEXT NOT NULL DEFAULT '',
+      shipped_at TEXT,
+      delivered_at TEXT,
+      return_status TEXT NOT NULL DEFAULT 'None',
+      return_reason TEXT NOT NULL DEFAULT '',
+      returned_at TEXT,
+      restocked INTEGER NOT NULL DEFAULT 0,
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -486,120 +509,67 @@ function initSchema() {
   ensureColumn('order_items', 'gst_amount', 'REAL NOT NULL DEFAULT 0');
   ensureColumn('order_items', 'variant_name', "TEXT NOT NULL DEFAULT ''");
 
-  const ordCols = db.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
-  if (!ordCols.includes('invoice_number')) {
-    db.exec('PRAGMA foreign_keys = OFF;');
-    db.exec(`
-      CREATE TABLE orders_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        order_number TEXT NOT NULL UNIQUE,
-        invoice_number TEXT NOT NULL DEFAULT '',
-        invoice_generated_at TEXT,
-        customer_id INTEGER NOT NULL,
-        customer_name TEXT NOT NULL,
-        customer_email TEXT NOT NULL DEFAULT '',
-        customer_phone TEXT NOT NULL,
-        shipping_address TEXT NOT NULL DEFAULT '',
-        subtotal REAL NOT NULL DEFAULT 0,
-        coupon_code TEXT NOT NULL DEFAULT '',
-        discount_amount REAL NOT NULL DEFAULT 0,
-        shipping_amount REAL NOT NULL DEFAULT 0,
-        gst_amount REAL NOT NULL DEFAULT 0,
-        gst_pct REAL NOT NULL DEFAULT 0,
-        total_amount REAL NOT NULL DEFAULT 0,
-        payment_method TEXT NOT NULL DEFAULT 'Showroom / COD',
-        payment_status TEXT NOT NULL DEFAULT 'Pending' CHECK(payment_status IN ('Pending', 'Paid', 'Failed', 'Partially Refunded', 'Refunded')),
-        order_status TEXT NOT NULL DEFAULT 'New' CHECK(order_status IN ('Pending', 'New', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned', 'Refunded')),
-        payment_gateway TEXT NOT NULL DEFAULT 'manual',
-        razorpay_order_id TEXT NOT NULL DEFAULT '',
-        razorpay_payment_id TEXT NOT NULL DEFAULT '',
-        razorpay_signature TEXT NOT NULL DEFAULT '',
-        refund_id TEXT NOT NULL DEFAULT '',
-        refund_amount REAL NOT NULL DEFAULT 0,
-        refund_status TEXT NOT NULL DEFAULT 'None',
-        courier_name TEXT NOT NULL DEFAULT '',
-        tracking_id TEXT NOT NULL DEFAULT '',
-        tracking_url TEXT NOT NULL DEFAULT '',
-        shipped_at TEXT,
-        delivered_at TEXT,
-        return_status TEXT NOT NULL DEFAULT 'None',
-        return_reason TEXT NOT NULL DEFAULT '',
-        returned_at TEXT,
-        restocked INTEGER NOT NULL DEFAULT 0,
-        notes TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT
-      );
-      INSERT INTO orders_v2 (
-        id, order_number, customer_id, customer_name, customer_email, customer_phone,
-        shipping_address, subtotal, total_amount, payment_method, payment_status, order_status,
-        payment_gateway, razorpay_order_id, razorpay_payment_id, razorpay_signature,
-        refund_id, refund_amount, refund_status, notes, created_at, updated_at
-      )
-      SELECT
-        id, order_number, customer_id, customer_name, customer_email, customer_phone,
-        shipping_address, subtotal, total_amount, payment_method, payment_status, order_status,
-        COALESCE(payment_gateway, 'manual'), COALESCE(razorpay_order_id, ''), COALESCE(razorpay_payment_id, ''), COALESCE(razorpay_signature, ''),
-        COALESCE(refund_id, ''), COALESCE(refund_amount, 0), COALESCE(refund_status, 'None'), notes, created_at, updated_at
-      FROM orders;
-      DROP TABLE orders;
-      ALTER TABLE orders_v2 RENAME TO orders;
-      CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
-      CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(order_status);
-      CREATE INDEX IF NOT EXISTS idx_orders_invoice ON orders(invoice_number);
-    `);
-    db.exec('PRAGMA foreign_keys = ON;');
-  }
+  // Non-destructive additive migrations for existing production orders table (never drops or replaces orders/orders_v2)
+  ensureColumn('orders', 'invoice_number', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'invoice_generated_at', 'TEXT');
+  ensureColumn('orders', 'coupon_code', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'discount_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'shipping_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'gst_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'gst_pct', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'payment_gateway', "TEXT NOT NULL DEFAULT 'manual'");
+  ensureColumn('orders', 'razorpay_order_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'razorpay_payment_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'razorpay_signature', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'refund_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'refund_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'refund_status', "TEXT NOT NULL DEFAULT 'None'");
+  ensureColumn('orders', 'courier_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'tracking_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'tracking_url', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'shipped_at', 'TEXT');
+  ensureColumn('orders', 'delivered_at', 'TEXT');
+  ensureColumn('orders', 'return_status', "TEXT NOT NULL DEFAULT 'None'");
+  ensureColumn('orders', 'return_reason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'returned_at', 'TEXT');
+  ensureColumn('orders', 'restocked', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_orders_invoice ON orders(invoice_number);');
+
+  // Non-destructive additive migrations for existing production payments table (never drops or replaces payments)
+  ensureColumn('payments', 'order_number', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'customer_id', 'INTEGER');
+  ensureColumn('payments', 'customer_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'customer_phone', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'customer_email', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'gateway', "TEXT NOT NULL DEFAULT 'razorpay'");
+  ensureColumn('payments', 'mode', "TEXT NOT NULL DEFAULT 'test'");
+  ensureColumn('payments', 'razorpay_order_id', 'TEXT');
+  ensureColumn('payments', 'razorpay_payment_id', 'TEXT');
+  ensureColumn('payments', 'razorpay_signature', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'currency', "TEXT NOT NULL DEFAULT 'INR'");
+  ensureColumn('payments', 'method', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'failure_reason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'refund_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'refund_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('payments', 'refund_reason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('payments', 'refunded_at', 'TEXT');
+  ensureColumn('payments', 'raw_payload_json', "TEXT NOT NULL DEFAULT '{}'");
 
   const payCols = db.prepare('PRAGMA table_info(payments)').all().map(c => c.name);
-  if (!payCols.includes('gateway')) {
-    db.exec(`
-      CREATE TABLE payments_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        order_id INTEGER,
-        order_number TEXT NOT NULL DEFAULT '',
-        customer_id INTEGER,
-        customer_name TEXT NOT NULL DEFAULT '',
-        customer_phone TEXT NOT NULL DEFAULT '',
-        customer_email TEXT NOT NULL DEFAULT '',
-        gateway TEXT NOT NULL DEFAULT 'razorpay',
-        mode TEXT NOT NULL DEFAULT 'test',
-        razorpay_order_id TEXT UNIQUE,
-        razorpay_payment_id TEXT UNIQUE,
-        razorpay_signature TEXT NOT NULL DEFAULT '',
-        amount REAL NOT NULL DEFAULT 0,
-        currency TEXT NOT NULL DEFAULT 'INR',
-        method TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Authorized', 'Paid', 'Failed', 'Refunded', 'Partially Refunded')),
-        failure_reason TEXT NOT NULL DEFAULT '',
-        refund_id TEXT NOT NULL DEFAULT '',
-        refund_amount REAL NOT NULL DEFAULT 0,
-        refund_reason TEXT NOT NULL DEFAULT '',
-        refunded_at TEXT,
-        raw_payload_json TEXT NOT NULL DEFAULT '{}',
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-        FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL,
-        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
-      );
-      INSERT INTO payments_v2 (
-        id, order_id, order_number, customer_id, customer_name, customer_phone, customer_email,
-        gateway, mode, razorpay_order_id, razorpay_payment_id, razorpay_signature,
-        amount, currency, method, status, failure_reason, raw_payload_json, created_at, updated_at
-      )
-      SELECT
-        id, order_id, order_number, customer_id, customer_name, customer_phone, customer_email,
-        COALESCE(payment_gateway, 'razorpay'), COALESCE(payment_mode, 'test'), razorpay_order_id, razorpay_payment_id, razorpay_signature,
-        amount, currency, COALESCE(payment_method_detail, ''),
-        CASE WHEN status IN ('Pending','Authorized','Paid','Failed','Refunded','Partially Refunded') THEN status ELSE 'Pending' END,
-        COALESCE(error_reason, ''), COALESCE(checkout_payload_json, '{}'), created_at, updated_at
-      FROM payments;
-      DROP TABLE payments;
-      ALTER TABLE payments_v2 RENAME TO payments;
-      CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
-      CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
-    `);
+  if (payCols.includes('payment_gateway')) {
+    db.exec(`UPDATE payments SET gateway = COALESCE(NULLIF(payment_gateway, ''), gateway) WHERE gateway = 'razorpay' OR gateway = '';`);
+  }
+  if (payCols.includes('payment_mode')) {
+    db.exec(`UPDATE payments SET mode = COALESCE(NULLIF(payment_mode, ''), mode) WHERE mode = 'test' OR mode = '';`);
+  }
+  if (payCols.includes('payment_method_detail')) {
+    db.exec(`UPDATE payments SET method = COALESCE(NULLIF(payment_method_detail, ''), method) WHERE method = '';`);
+  }
+  if (payCols.includes('error_reason')) {
+    db.exec(`UPDATE payments SET failure_reason = COALESCE(NULLIF(error_reason, ''), failure_reason) WHERE failure_reason = '';`);
+  }
+  if (payCols.includes('checkout_payload_json')) {
+    db.exec(`UPDATE payments SET raw_payload_json = COALESCE(NULLIF(checkout_payload_json, ''), raw_payload_json) WHERE raw_payload_json = '{}';`);
   }
 }
 
