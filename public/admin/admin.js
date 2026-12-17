@@ -348,13 +348,15 @@
         if (state.prodFilters.search) q.set('search', state.prodFilters.search);
         if (state.prodFilters.category_id) q.set('category_id', state.prodFilters.category_id);
         if (state.prodFilters.status) q.set('status', state.prodFilters.status);
-        const [pr, cats] = await Promise.all([
+        const [pr, cats, cRes] = await Promise.all([
           api('/api/admin/products?' + q.toString()),
-          api('/api/admin/categories')
+          api('/api/admin/categories'),
+          api('/api/admin/content')
         ]);
         state.products = pr.products;
         state.categories = cats.categories;
         state.collections = cats.collections;
+        state.content = cRes.content || state.content;
       } else if (tab === 'categories') {
         const cats = await api('/api/admin/categories');
         state.categories = cats.categories;
@@ -810,7 +812,7 @@
           <input name="purity" type="text" value="${esc(p.purity)}" placeholder="916 (22K) BIS Hallmarked">
         </div>
         <div class="field">
-          <label>Style (Admin Managed · Hidden on Frontend)</label>
+          <label>Style (Frontend Visibility Controlled in Products Panel)</label>
           <input name="style" type="text" list="style-list" value="${esc(p.style || p.meta?.style || '')}" placeholder="e.g. Mugappu Chain, Traditional, Bridal...">
           <datalist id="style-list">
             <option value="Mugappu Chain"><option value="Traditional"><option value="Bridal"><option value="Temple"><option value="Daily Wear"><option value="Contemporary"><option value="Antique">
@@ -872,7 +874,7 @@
           <input name="stock_qty" type="number" min="0" step="1" value="${Number(p.stock_qty ?? 10)}">
         </div>
         <div class="field">
-          <label>Availability / In Stock (Admin Managed · Hidden on Frontend)</label>
+          <label>Availability / In Stock (Frontend Visibility Controlled in Products Panel)</label>
           <select name="availability">
             ${['In Stock', 'Out of Stock'].map(av => `<option value="${av}" ${(p.availability || p.meta?.availability || (Number(p.stock_qty ?? 10) > 0 ? 'In Stock' : 'Out of Stock')) === av ? 'selected' : ''}>${av}</option>`).join('')}
           </select>
@@ -1170,7 +1172,42 @@
 
   function renderProducts() {
     const selCount = state.selectedProducts.size;
+    const pdv = state.content?.product_detail_visibility || {
+      category: true, purity: true, sku: true, weight: true, style: false, stock: false
+    };
+    const pdvFields = [
+      ['category', 'Category', 'e.g. Mugappu Chain'],
+      ['purity', 'Purity', 'e.g. Polished Gold'],
+      ['sku', 'SKU', 'e.g. GPSMCH004'],
+      ['weight', 'Approx. Weight', 'e.g. 31.3 g'],
+      ['style', 'Style', 'Existing style value'],
+      ['stock', 'Stock', 'Existing stock / availability']
+    ];
     return `
+      <div class="panel" style="margin-bottom:18px">
+        <div class="panel-head">
+          <h3>Frontend Product Detail Visibility (Show / Hide)</h3>
+          <button class="btn btn-plum btn-sm" id="save-pdv-btn">Save Visibility Settings</button>
+        </div>
+        <div class="panel-body">
+          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Control independently which product specifications appear on customer-facing product pages. Hiding a field keeps all stored database product data intact.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+            ${pdvFields.map(([k, lbl, ex]) => `
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px;cursor:pointer">
+                <span>
+                  <b style="display:block;font-size:13.5px;color:var(--plum)">${lbl}</b>
+                  <small style="color:var(--mut);font-size:11.5px">${ex}</small>
+                </span>
+                <span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">
+                  <input type="checkbox" class="pdv-chk" data-k="${k}" ${pdv[k] ? 'checked' : ''} style="width:auto">
+                  <span class="badge ${pdv[k] ? 'b-ok' : 'b-warn'} pdv-state" data-k="${k}">${pdv[k] ? 'Show' : 'Hide'}</span>
+                </span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-head">
           <h2>Product Catalog (${state.products.length})</h2>
@@ -1257,6 +1294,28 @@
   }
 
   function bindProductsEvents() {
+    root.querySelectorAll('.pdv-chk').forEach(chk => {
+      chk.onchange = () => {
+        const b = root.querySelector(`.pdv-state[data-k="${chk.dataset.k}"]`);
+        if (b) {
+          b.textContent = chk.checked ? 'Show' : 'Hide';
+          b.className = `badge ${chk.checked ? 'b-ok' : 'b-warn'} pdv-state`;
+        }
+      };
+    });
+    const savePdv = document.getElementById('save-pdv-btn');
+    if (savePdv) {
+      savePdv.onclick = async () => {
+        const nextPdv = {};
+        root.querySelectorAll('.pdv-chk').forEach(chk => { nextPdv[chk.dataset.k] = chk.checked; });
+        try {
+          const res = await api('/api/admin/content', { method: 'PUT', body: { product_detail_visibility: nextPdv } });
+          state.content = res.content;
+          toast('Product detail visibility settings saved');
+          render();
+        } catch (err) { toast(err.message, true); }
+      };
+    }
     document.getElementById('btn-add-prod').onclick = () => openProductModal(null);
     document.getElementById('btn-price-matrix').onclick = openManualPriceMatrix;
     const selAll = document.getElementById('pf-select-all');
@@ -2457,11 +2516,11 @@
           <div class="field"><label>Contact Email</label><input name="email" type="email" value="${esc(contact.email || '')}"></div>
           <div class="field"><label>WhatsApp Number (with 91 prefix)</label><input name="whatsapp" type="text" value="${esc(contact.whatsapp || '')}"></div>
           <div class="field full"><label>Showroom Address</label><textarea name="address" rows="2">${esc(contact.address || '')}</textarea></div>
-          <div class="field"><label>Instagram URL</label><input name="instagram" type="url" value="${esc(social.instagram || '')}" placeholder="https://instagram.com/..."></div>
-          <div class="field"><label>Facebook URL</label><input name="facebook" type="url" value="${esc(social.facebook || '')}" placeholder="https://facebook.com/..."></div>
-          <div class="field"><label>YouTube URL</label><input name="youtube" type="url" value="${esc(social.youtube || '')}" placeholder="https://youtube.com/..."></div>
-          <div class="field"><label>WhatsApp Link</label><input name="wa_link" type="url" value="${esc(social.whatsapp || '')}"></div>
-          <div class="full"><button type="submit" class="btn btn-plum">Save Contact &amp; Social Links</button></div>
+          <div class="field full" style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fbf4ea;border:1px solid #ecd9c2;padding:10px 14px;border-radius:8px;flex-wrap:wrap">
+            <span><b style="color:var(--plum)">Footer Social Media Icons</b> <small style="color:var(--mut);display:block">Manage Instagram, Facebook, WhatsApp &amp; YouTube URLs and Enable/Disable toggles in one place.</small></span>
+            <button type="button" class="btn btn-sm btn-outline" id="ct-go-social">Manage Social Media Links &rarr;</button>
+          </div>
+          <div class="full"><button type="submit" class="btn btn-plum">Save Contact Details</button></div>
         </form>
       `;
     } else if (sub === 'footer') {
@@ -2584,6 +2643,8 @@
         } catch (err) { toast(err.message, true); }
       };
     } else if (sub === 'contact') {
+      const goSoc = document.getElementById('ct-go-social');
+      if (goSoc) goSoc.onclick = () => switchTab('headerFooter');
       document.getElementById('contact-form').onsubmit = async e => {
         e.preventDefault();
         const f = e.target;
@@ -2597,17 +2658,11 @@
                 email: f.email.value.trim(),
                 whatsapp: f.whatsapp.value.trim(),
                 address: f.address.value.trim()
-              },
-              social_links: {
-                instagram: f.instagram.value.trim(),
-                facebook: f.facebook.value.trim(),
-                youtube: f.youtube.value.trim(),
-                whatsapp: f.wa_link.value.trim()
               }
             }
           });
           state.content = res.content;
-          toast('Contact & social media links updated');
+          toast('Contact details updated');
         } catch (err) { toast(err.message, true); }
       };
     } else if (sub === 'footer') {
@@ -3623,10 +3678,18 @@
   // ---- Header & Footer Management ----
   function renderHeaderFooter() {
     const ct = state.content || {};
-    const hc = ct.header_config || { logo: 'images/logo.png', bg_color: '#fcf6ec', nav_bg: '#580c31', nav_text: '#ffffff', accent_color: '#c8963e', show_rate_bar: true, show_search: true, show_phone: true, show_wishlist: true, show_account: true, show_bag: true };
+    const hc = ct.header_config || { logo: 'images/logo.png', bg_color: '#fcf6ec', nav_bg: '#580c31', nav_text: '#ffffff', accent_color: '#c8963e', show_rate_bar: true, show_search: true, show_phone: true, show_wishlist: true, show_account: true, show_bag: true, marquee_enabled: true, marquee_text: 'Sales between 10:30 AM and 8:30 PM will be invoiced on the same day. Purchases made after 8:30 PM will be accounted for the next day.' };
     const fc = ct.footer_config || { logo: 'images/logo-gold.png', bg_color: '#3b0021', text_color: '#d9c3bb', accent_color: '#e2b566', show_social: true, show_contact: true, custom_sections: [] };
     const ft = ct.footer_content || {};
+    const soc = ct.social_links || {};
     const secs = fc.custom_sections || [];
+    const defMqText = 'Sales between 10:30 AM and 8:30 PM will be invoiced on the same day. Purchases made after 8:30 PM will be accounted for the next day.';
+    const socPlatforms = [
+      ['instagram', 'Instagram URL', 'https://instagram.com/...'],
+      ['facebook', 'Facebook URL', 'https://facebook.com/...'],
+      ['whatsapp', 'WhatsApp URL', 'https://wa.me/919843144252'],
+      ['youtube', 'YouTube URL', 'https://youtube.com/@...']
+    ];
 
     return `
       <div class="two-col">
@@ -3641,6 +3704,14 @@
               </div>
             </div>
             <div class="field full"><label>Top Announcement Strip Text</label><input id="hf-strip" type="text" value="${esc(ct.strip_text || '')}"></div>
+            <div class="field full">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+                <label style="margin:0">Top Scrolling Marquee Announcement</label>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" id="hf-mq-on" ${hc.marquee_enabled !== false ? 'checked' : ''} style="width:auto"> Enable Marquee</label>
+              </div>
+              <textarea id="hf-mq-txt" rows="2">${esc(hc.marquee_text || defMqText)}</textarea>
+              <small style="color:var(--mut)">Timings like 10:30 AM and 8:30 PM are automatically highlighted in bold on the storefront.</small>
+            </div>
             <div class="field"><label>Header Background</label><input id="hf-hbg" type="color" value="${esc(hc.bg_color || '#fcf6ec')}" style="height:40px"></div>
             <div class="field"><label>Nav Bar Background</label><input id="hf-nbg" type="color" value="${esc(hc.nav_bg || '#580c31')}" style="height:40px"></div>
             <div class="field"><label>Nav Link Text</label><input id="hf-ntxt" type="color" value="${esc(hc.nav_text || '#ffffff')}" style="height:40px"></div>
@@ -3701,6 +3772,34 @@
         </div>
       </div>
 
+      <div class="panel" id="social-media-panel" style="margin-bottom:20px">
+        <div class="panel-head">
+          <h3>Social Media Links (Footer Icons)</h3>
+          <button class="btn btn-plum btn-sm" id="hf-save-social">Save Social Media Links</button>
+        </div>
+        <div class="panel-body">
+          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Only platforms that are <b>Enabled</b> and have a non-empty URL appear as clickable icons in the website footer (opening in a new tab).</p>
+          <div class="form-grid">
+            ${socPlatforms.map(([k, lbl, ph]) => {
+              const enKey = `${k}_enabled`;
+              const isEn = soc[enKey] !== undefined ? Boolean(soc[enKey]) : Boolean(soc[k]);
+              return `
+                <div class="field" style="background:#fbf4ea;border:1px solid #e6d5c0;padding:12px;border-radius:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+                    <label style="margin:0;font-weight:600;color:var(--plum)">${lbl}</label>
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
+                      <input type="checkbox" class="soc-en" data-k="${k}" ${isEn ? 'checked' : ''} style="width:auto">
+                      <span>Enable</span>
+                    </label>
+                  </div>
+                  <input class="soc-url" data-k="${k}" type="url" value="${esc(soc[k] || '')}" placeholder="${ph}">
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-head">
           <h3>Live Header &amp; Footer Preview</h3>
@@ -3708,6 +3807,7 @@
         </div>
         <div class="panel-body">
           <div class="preview-frame" id="hf-preview">
+            ${hc.marquee_enabled !== false ? `<div style="background:#580c31;color:#fff;padding:5px 14px;font-size:11.5px;border-bottom:1px solid #c8963e44;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(hc.marquee_text || defMqText)}</div>` : ''}
             <div style="background:${esc(hc.nav_bg || '#580c31')};color:#fff;padding:7px 16px;font-size:12px;display:flex;justify-content:space-between">
               <span>${esc(ct.strip_text || '')}</span>
               <span style="color:${esc(hc.accent_color || '#c8963e')}">GOLD 22 KT/1g · Live Rate</span>
@@ -3753,6 +3853,28 @@
     root.querySelectorAll('.flink-in').forEach(el => { el.oninput = () => { ct.footer_config.custom_sections[Number(el.dataset.si)].links[Number(el.dataset.li)][el.dataset.k] = el.value; }; });
     root.querySelectorAll('.del-flink').forEach(b => { b.onclick = () => { ct.footer_config.custom_sections[Number(b.dataset.si)].links.splice(Number(b.dataset.li), 1); render(); }; });
 
+    const collectSocialPayload = () => {
+      const out = {};
+      root.querySelectorAll('.soc-url').forEach(inp => { out[inp.dataset.k] = inp.value.trim(); });
+      root.querySelectorAll('.soc-en').forEach(chk => { out[`${chk.dataset.k}_enabled`] = chk.checked; });
+      return out;
+    };
+
+    const saveSocBtn = document.getElementById('hf-save-social');
+    if (saveSocBtn) {
+      saveSocBtn.onclick = async () => {
+        try {
+          const res = await api('/api/admin/content', {
+            method: 'PUT',
+            body: { social_links: collectSocialPayload() }
+          });
+          state.content = res.content;
+          toast('Social media links saved & synced to footer');
+          render();
+        } catch (err) { toast(err.message, true); }
+      };
+    }
+
     document.getElementById('hf-save').onclick = async () => {
       const nextHeader = {
         ...ct.header_config,
@@ -3765,7 +3887,9 @@
         show_phone: document.getElementById('hf-phone').checked,
         show_wishlist: document.getElementById('hf-wish').checked,
         show_account: document.getElementById('hf-accnt').checked,
-        show_bag: document.getElementById('hf-bag').checked
+        show_bag: document.getElementById('hf-bag').checked,
+        marquee_enabled: document.getElementById('hf-mq-on').checked,
+        marquee_text: document.getElementById('hf-mq-txt').value.trim()
       };
       const nextFooter = {
         ...ct.footer_config,
@@ -3782,6 +3906,7 @@
             strip_text: document.getElementById('hf-strip').value.trim(),
             header_config: nextHeader,
             footer_config: nextFooter,
+            social_links: collectSocialPayload(),
             footer_content: {
               tagline: document.getElementById('hf-tag').value.trim(),
               copyright: document.getElementById('hf-copy').value.trim()
@@ -4517,13 +4642,10 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><h3>Social Media Settings</h3></div>
-        <div class="panel-body form-grid">
-          <div class="field"><label>Instagram URL</label><input id="ap-ig" type="url" value="${esc(soc.instagram || '')}"></div>
-          <div class="field"><label>Facebook URL</label><input id="ap-fb" type="url" value="${esc(soc.facebook || '')}"></div>
-          <div class="field"><label>YouTube URL</label><input id="ap-yt" type="url" value="${esc(soc.youtube || '')}"></div>
-          <div class="field"><label>WhatsApp Link</label><input id="ap-wa" type="url" value="${esc(soc.whatsapp || '')}"></div>
-          <div class="full"><button class="btn btn-plum" id="ap-save">Save Appearance Settings</button></div>
+        <div class="panel-head"><h3>Appearance Save &amp; Social Media Shortcuts</h3></div>
+        <div class="panel-body" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="font-size:13px;color:var(--mut)">Footer Social Media Icons (Instagram, Facebook, WhatsApp, YouTube) are managed in <a href="#" id="ap-go-social" style="color:var(--plum);font-weight:600;text-decoration:underline">Header &amp; Footer &rarr; Social Media Links</a>.</div>
+          <button class="btn btn-plum" id="ap-save">Save Appearance Settings</button>
         </div>
       </div>
     `;
@@ -4546,6 +4668,9 @@
       b.onclick = () => { ct.appearance_settings.homepage_gallery.splice(Number(b.dataset.i), 1); render(); };
     });
 
+    const apGoSoc = document.getElementById('ap-go-social');
+    if (apGoSoc) apGoSoc.onclick = e => { e.preventDefault(); switchTab('headerFooter'); };
+
     document.getElementById('ap-save').onclick = async () => {
       const sections = {};
       root.querySelectorAll('.ap-sec-chk').forEach(chk => { sections[chk.dataset.k] = chk.checked; });
@@ -4555,13 +4680,7 @@
           method: 'PUT',
           body: {
             header_config: ct.header_config,
-            appearance_settings: ct.appearance_settings,
-            social_links: {
-              instagram: document.getElementById('ap-ig').value.trim(),
-              facebook: document.getElementById('ap-fb').value.trim(),
-              youtube: document.getElementById('ap-yt').value.trim(),
-              whatsapp: document.getElementById('ap-wa').value.trim()
-            }
+            appearance_settings: ct.appearance_settings
           }
         });
         state.content = res.content;

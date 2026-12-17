@@ -1504,6 +1504,7 @@ router.put('/content', requireRole('super_admin', 'manager', 'editor'), (req, re
     'appearance_settings',
     'seo_settings',
     'product_price_settings',
+    'product_detail_visibility',
     'videos',
     'featured_product_ids'
   ]);
@@ -1511,7 +1512,35 @@ router.put('/content', requireRole('super_admin', 'manager', 'editor'), (req, re
   transaction(() => {
     for (const [k, v] of Object.entries(b)) {
       if (allowedKeys.has(k)) {
-        setWebsiteContent(k, v);
+        if (k === 'social_links' && v && typeof v === 'object') {
+          const prev = getAllWebsiteContent().social_links || {};
+          const merged = {
+            ...prev,
+            ...v
+          };
+          for (const plat of ['instagram', 'facebook', 'whatsapp', 'youtube']) {
+            if (v[plat] !== undefined) merged[plat] = String(v[plat] || '').trim();
+            const enKey = `${plat}_enabled`;
+            if (v[enKey] !== undefined) merged[enKey] = Boolean(v[enKey]);
+            else if (merged[enKey] === undefined) merged[enKey] = Boolean(merged[plat]);
+          }
+          setWebsiteContent(k, merged);
+        } else if (k === 'product_detail_visibility' && v && typeof v === 'object') {
+          const prev = getAllWebsiteContent().product_detail_visibility || {};
+          setWebsiteContent(k, {
+            category: v.category !== undefined ? Boolean(v.category) : Boolean(prev.category),
+            purity: v.purity !== undefined ? Boolean(v.purity) : Boolean(prev.purity),
+            sku: v.sku !== undefined ? Boolean(v.sku) : Boolean(prev.sku),
+            weight: v.weight !== undefined ? Boolean(v.weight) : Boolean(prev.weight),
+            style: v.style !== undefined ? Boolean(v.style) : Boolean(prev.style),
+            stock: v.stock !== undefined ? Boolean(v.stock) : Boolean(prev.stock)
+          });
+        } else if (k === 'header_config' && v && typeof v === 'object') {
+          const prev = getAllWebsiteContent().header_config || {};
+          setWebsiteContent(k, { ...prev, ...v });
+        } else {
+          setWebsiteContent(k, v);
+        }
       }
     }
     // Keep contact_details synced with primary WhatsApp / phone / email entries when updated

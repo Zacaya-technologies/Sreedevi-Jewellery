@@ -3,6 +3,58 @@ const { getLatestRate, getRateApiConfig, getRateCategories, getLatestRateMeta } 
 const { getPublicRazorpayInfo } = require('./razorpayService');
 const { getStoreSettings, calculateProductPricing, parseVariants } = require('./pricingService');
 
+const DEFAULT_MARQUEE_TEXT = 'Sales between 10:30 AM and 8:30 PM will be invoiced on the same day. Purchases made after 8:30 PM will be accounted for the next day.';
+const DEFAULT_PRODUCT_DETAIL_VISIBILITY = {
+  category: true,
+  purity: true,
+  sku: true,
+  weight: true,
+  style: false,
+  stock: false
+};
+
+function normalizeSocialLinks(raw = {}) {
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  const u = v => String(v || '').trim();
+  const ig = u(r.instagram);
+  const fb = u(r.facebook);
+  const wa = u(r.whatsapp);
+  const yt = u(r.youtube);
+  return {
+    instagram: ig,
+    instagram_enabled: r.instagram_enabled !== undefined ? Boolean(r.instagram_enabled) : Boolean(ig),
+    facebook: fb,
+    facebook_enabled: r.facebook_enabled !== undefined ? Boolean(r.facebook_enabled) : Boolean(fb),
+    whatsapp: wa,
+    whatsapp_enabled: r.whatsapp_enabled !== undefined ? Boolean(r.whatsapp_enabled) : Boolean(wa),
+    youtube: yt,
+    youtube_enabled: r.youtube_enabled !== undefined ? Boolean(r.youtube_enabled) : Boolean(yt),
+    pinterest: u(r.pinterest)
+  };
+}
+
+function normalizeProductDetailVisibility(raw = {}) {
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  return {
+    category: r.category !== undefined ? Boolean(r.category) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.category,
+    purity: r.purity !== undefined ? Boolean(r.purity) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.purity,
+    sku: r.sku !== undefined ? Boolean(r.sku) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.sku,
+    weight: r.weight !== undefined ? Boolean(r.weight) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.weight,
+    style: r.style !== undefined ? Boolean(r.style) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.style,
+    stock: r.stock !== undefined ? Boolean(r.stock) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.stock
+  };
+}
+
+function normalizeHeaderConfig(raw = {}) {
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  const txt = r.marquee_text !== undefined ? String(r.marquee_text || '').trim() : DEFAULT_MARQUEE_TEXT;
+  return {
+    ...r,
+    marquee_enabled: r.marquee_enabled !== undefined ? Boolean(r.marquee_enabled) : true,
+    marquee_text: txt || DEFAULT_MARQUEE_TEXT
+  };
+}
+
 function getAllWebsiteContent() {
   const rows = db.prepare('SELECT key, value_json FROM website_content').all();
   const out = {};
@@ -13,6 +65,9 @@ function getAllWebsiteContent() {
       out[r.key] = r.value_json;
     }
   }
+  out.social_links = normalizeSocialLinks(out.social_links);
+  out.product_detail_visibility = normalizeProductDetailVisibility(out.product_detail_visibility);
+  out.header_config = normalizeHeaderConfig(out.header_config);
   return out;
 }
 
@@ -465,9 +520,14 @@ function getStorefrontPayload(options = {}) {
     whatsapp_numbers: waNumbers,
     contact_numbers: phoneNumbers,
     contact_emails: emailList,
-    social: content.social_links || {},
+    social: normalizeSocialLinks(content.social_links),
     footer: content.footer_content || {},
-    header_config: content.header_config || {},
+    header_config: normalizeHeaderConfig(content.header_config),
+    product_detail_visibility: normalizeProductDetailVisibility(content.product_detail_visibility),
+    marquee: {
+      enabled: normalizeHeaderConfig(content.header_config).marquee_enabled,
+      text: normalizeHeaderConfig(content.header_config).marquee_text
+    },
     footer_config: {
       ...(content.footer_config || {}),
       divider_animation: content.footer_config?.divider_animation !== false
@@ -522,6 +582,11 @@ function getStorefrontPayload(options = {}) {
 module.exports = {
   getAllWebsiteContent,
   setWebsiteContent,
+  normalizeSocialLinks,
+  normalizeProductDetailVisibility,
+  normalizeHeaderConfig,
+  DEFAULT_MARQUEE_TEXT,
+  DEFAULT_PRODUCT_DETAIL_VISIBILITY,
   sanitizeCustomCss,
   isSilverEntity,
   defaultProductPlaceholder,
