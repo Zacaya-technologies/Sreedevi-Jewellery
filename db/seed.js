@@ -184,73 +184,7 @@ function seedDatabase() {
         const pid = Number(info.lastInsertRowid);
         p.imgs.forEach((url, idx) => {
           insImg.run(pid, url, idx === 0 ? 1 : 0, idx);
-          // 9. Seed default Showroom location if empty
-    const showroomCount = db.prepare('SELECT COUNT(*) AS c FROM showrooms').get().c;
-    if (showroomCount === 0) {
-      db.prepare(`
-        INSERT INTO showrooms (name, address, phone, email, hours, maps_url, embed_url, directions_url, is_primary, is_active, display_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)
-      `).run(
-        'Shree Devi Jewellers — Gandhipuram Main Showroom',
-        '1076, Cross Cut Road, Gandhipuram, Coimbatore – 641012.',
-        '+91 98431 44252',
-        'shreedevijewellers@gmail.com',
-        'Mon – Sun: 10:00 AM – 8:30 PM',
-        'https://maps.google.com/?q=1076+Cross+Cut+Road+Gandhipuram+Coimbatore+641012',
-        'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3916.285611673296!2d76.96559097424228!3d11.017184554708367!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba858545bbe5f1b%3A0x96c51a4af424cc9!2s1076%2C%20Cross%20Cut%20Rd%2C%20Gandhipuram%2C%20Coimbatore%2C%20Tamil%20Nadu%20641012!5e0!3m2!1sen!2sin!4v1795063845720!5m2!1sen!2sin',
-        'https://www.google.com/maps/dir/?api=1&destination=11.017184554708367,76.96559097424228'
-      );
-    }
-
-    // 10. Seed default 3 Rate Categories into rate_categories if empty, and backfill explicit Gold vs Silver images
-    const rcCount = db.prepare('SELECT COUNT(*) AS c FROM rate_categories').get().c;
-    if (rcCount === 0) {
-      const latestR = db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get();
-      const insRc = db.prepare(`
-        INSERT INTO rate_categories (category_name, price_type, price_per_gram, status, display_order, image_url, source, updated_by, updated_at)
-        VALUES (?, ?, ?, 'Active', ?, ?, ?, ?, COALESCE(?, datetime('now')))
-      `);
-      const src = latestR?.source === 'api' ? 'api' : 'manual';
-      const by = latestR?.updated_by || 'System';
-      const at = latestR?.updated_at || null;
-      insRc.run('GOLD 22 KT / 1g', 'Gold', Number(latestR?.gold_22k) || 11770, 1, '/images/coin-gold.png', src, by, at);
-      insRc.run('GOLD 18 KT / 1g', 'Gold', Number(latestR?.gold_18k) || 9630, 2, '/images/coin-gold.png', src, by, at);
-      insRc.run('SILVER / 1g', 'Silver', Number(latestR?.silver_1g) || 105, 3, '/images/coin-silver.png', src, by, at);
-    } else {
-      db.prepare(`
-        UPDATE rate_categories
-        SET image_url = '/images/coin-silver.png'
-        WHERE (price_type = 'Silver' OR UPPER(category_name) LIKE '%SILVER%')
-          AND (image_url = '' OR image_url LIKE '%coin-gold%')
-      `).run();
-      db.prepare(`
-        UPDATE rate_categories
-        SET image_url = '/images/coin-gold.png'
-        WHERE price_type = 'Gold' AND UPPER(category_name) NOT LIKE '%SILVER%'
-          AND (image_url = '' OR image_url LIKE '%coin-silver%')
-      `).run();
-    }
-
-    // Ensure Silver category products never show gold-background product-pending.jpg as placeholder
-    db.prepare(`
-      UPDATE products
-      SET featured_image = 'images/silver-pending.svg'
-      WHERE category_id IN (SELECT id FROM categories WHERE LOWER(name) LIKE '%silver%')
-        AND (featured_image = '' OR featured_image = 'images/product-pending.jpg')
-    `).run();
-    db.prepare(`
-      UPDATE product_images
-      SET image_url = 'images/silver-pending.svg'
-      WHERE product_id IN (
-        SELECT p.id FROM products p JOIN categories c ON c.id = p.category_id
-        WHERE LOWER(c.name) LIKE '%silver%'
-      ) AND image_url = 'images/product-pending.jpg'
-    `).run();
-    db.prepare(`
-      INSERT OR IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
-      VALUES ('silver-pending.svg', 'silver-pending.svg', 'images/silver-pending.svg', 'image/svg+xml', 1100, 'content', 'Silver image placeholder', 1)
-    `).run();
-  });
+        });
       }
     }
 
@@ -422,7 +356,13 @@ function seedDatabase() {
         accent_color: '#e2b566',
         show_social: true,
         show_contact: true,
+        divider_animation: false,
         custom_sections: []
+      },
+      custom_css_settings: {
+        css: '',
+        enabled: false,
+        updated_at: ''
       },
       appearance_settings: {
         favicon: 'images/favicon.png',
@@ -756,6 +696,40 @@ function seedDatabase() {
       INSERT OR IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
       VALUES ('silver-pending.svg', 'silver-pending.svg', 'images/silver-pending.svg', 'image/svg+xml', 1100, 'content', 'Silver image placeholder', 1)
     `).run();
+
+    // 11. Seed default Dynamic Button Links (non-destructive: preserves all existing admin edits)
+    const defaultButtons = [
+      ['about_gold', 'About Us', 'Gold Button (Explore Gold)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/916%20Gold%20Jewellery', '_self', 1, 1],
+      ['about_silver', 'About Us', 'Silver Button (Explore Silver)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/92.5%20Sterling%20Silver', '_self', 2, 1],
+      ['about_mugappu', 'About Us', 'Mugappu Chain Button (Explore Mugappu)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/Mugappu%20Chain', '_self', 3, 1],
+      ['about_custom', 'About Us', 'Customized Jewellery Button (Explore Custom)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/Customized%20Jewellery', '_self', 4, 1],
+      ['about_zilara', 'About Us', 'Zilara Section (Explore Silver)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/92.5%20Sterling%20Silver', '_self', 5, 1],
+      ['about_hero_explore', 'About Us', 'Hero: Explore Collections', '#/shop/', '_self', 6, 1],
+      ['about_hero_visit', 'About Us', 'Hero: Visit Our Store', '#/contact', '_self', 7, 1],
+      ['home_hero_1', 'Home', 'Hero Slide 1 Button', '#/shop/', '_self', 1, 1],
+      ['home_hero_2', 'Home', 'Hero Slide 2 Button', '#/shop/916%20Gold%20Jewellery', '_self', 2, 1],
+      ['home_hero_3', 'Home', 'Hero Slide 3 Button', '#/shop/Mugappu%20Chain', '_self', 3, 1],
+      ['home_collections_all', 'Home', 'Browse All Collections', '#/collections', '_self', 4, 1],
+      ['home_bestsellers_all', 'Home', 'View All Jewellery', '#/shop/', '_self', 5, 1],
+      ['home_about_story', 'Home', 'Our Story Link', '#/about', '_self', 6, 1],
+      ['home_visit_store', 'Home', 'Visit Our Store', '#/contact', '_self', 7, 1],
+      ['home_gold_tile', 'Home', '916 Gold Tile', '#/shop/916%20Gold%20Jewellery', '_self', 8, 1],
+      ['home_silver_tile', 'Home', '92.5 Silver Tile', '#/shop/92.5%20Sterling%20Silver', '_self', 9, 1],
+      ['home_showcase_1', 'Home', 'Showcase Banner 1 (Explore Gold)', '#/shop/916%20Gold%20Jewellery', '_self', 10, 1],
+      ['home_showcase_2', 'Home', 'Showcase Banner 2 (Explore Silver)', '#/shop/92.5%20Sterling%20Silver', '_self', 11, 1],
+      ['home_showcase_3', 'Home', 'Showcase Banner 3 (Explore Mugappu)', '#/shop/Mugappu%20Chain', '_self', 12, 1],
+      ['cta_visit_store', 'Global CTA', 'Visit Our Store', '#/contact', '_self', 1, 1],
+      ['cta_whatsapp', 'Global CTA', 'Chat on WhatsApp (Auto if blank)', '', '_blank', 2, 1],
+      ['product_whatsapp', 'Product Page', 'Enquire on WhatsApp (Auto if blank)', '', '_blank', 1, 1],
+      ['collections_explore', 'Collections', 'View All Jewellery', '#/shop/', '_self', 1, 1],
+      ['notfound_return_home', 'Custom / 404 Page', 'Return Home', '#/', '_self', 1, 1]
+    ];
+    const insBtn = db.prepare(`
+      INSERT INTO button_links (button_key, page_name, button_name, button_url, link_target, display_order, is_system)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(button_key) DO NOTHING
+    `);
+    for (const row of defaultButtons) insBtn.run(...row);
   });
 
   console.log('Seed completed successfully. Extracted assets:', extracted.length);

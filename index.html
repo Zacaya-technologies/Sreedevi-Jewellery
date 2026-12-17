@@ -540,9 +540,10 @@ footer h4:after{content:"";position:absolute;left:0;bottom:-1px;width:44px;heigh
 @media(prefers-reduced-motion:reduce){.cta-box:before,footer h4:after{animation:none}}
 
 /* footer */
-footer h4:after{animation:fhSlide 4.5s ease-in-out infinite}
+footer h4:after{animation:none!important}
 @keyframes fhSlide{0%,100%{left:0}50%{left:calc(100% - 44px)}}
 footer .addr{font-size:16px;line-height:1.6;margin-bottom:6px}
+.nav-lbl{display:inline-flex;align-items:center;gap:7px}.nav-ico{display:inline-flex;align-items:center;flex:none;color:currentColor}.nav-ico svg{display:block;width:15px;height:15px}
 
 /* popups: close icon */
 .xbtn{position:absolute;top:12px;right:12px;width:40px;height:40px;display:grid;place-items:center;padding:0;background:var(--plum);color:var(--gold2);border:1px solid var(--gold);cursor:pointer;transition:background-color .3s,color .3s;z-index:2}
@@ -845,6 +846,7 @@ const ia=Element.prototype.insertAdjacentHTML;Element.prototype.insertAdjacentHT
 <script>(function(){var l=document.getElementById('ldr');if(!l)return;var t0=Date.now(),d=0;function hide(){if(d)return;d=1;setTimeout(function(){document.body.classList.add('rdy');l.classList.add('out');setTimeout(function(){l.parentNode&&l.parentNode.removeChild(l)},900)},Math.max(0,1100-(Date.now()-t0)))}if(document.readyState==='complete')hide();else addEventListener('load',hide);setTimeout(hide,3500)})();</script>
 <div id="app"></div><div id="toast"></div>
 <a id=wa class=wa href="https://wa.me/919843144252" target=_blank rel=noopener aria-label="Chat with us on WhatsApp"><i class=wp></i><i class=wp></i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.3-.15-1.263-.465-2.403-1.485-.888-.795-1.484-1.77-1.66-2.07-.174-.3-.019-.465.13-.615.136-.135.301-.345.451-.523.146-.181.194-.301.297-.496.1-.21.049-.375-.025-.524-.075-.15-.672-1.62-.922-2.206-.24-.584-.487-.51-.672-.51-.172-.015-.371-.015-.571-.015-.2 0-.523.074-.797.359-.273.3-1.045 1.02-1.045 2.475s1.07 2.865 1.219 3.075c.149.18 2.095 3.195 5.076 4.483.709.3 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg><em class=wt>Chat with us</em></a><button id=btt class=btt type=button aria-label="Back to top"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+<script src="/shared/lucide-icons.js"></script>
 <script>
 const K='sdj_v2',$=(s,e=document)=>e.querySelector(s),I=n=>`images/i${n}.jpg`;
 let PH='',PHD='',PHT='',EM='shreedevijewellers@gmail.com',AD='1076, Cross Cut Road, Gandhipuram, Coimbatore – 641012.',WA_NUM='919843144252';
@@ -872,6 +874,19 @@ about_details:{},
 products:[]};
 let S=Object.assign({},D);
 let storefrontLoaded=false,storefrontSig='';
+function mIco(icon,sz=15){const lib=window.SDJ_LUCIDE;if(!icon||!lib)return '';const s=lib.renderSvg(icon,{size:sz});return s?`<span class=nav-ico>${s}</span>`:''}
+function getBtnCfg(key,defUrl,pageName,buttonName){
+  const mp=S.button_links_map||{};
+  let b=key&&mp[key];
+  if(!b&&Array.isArray(S.button_links)&&(pageName||buttonName)){
+    b=S.button_links.find(x=>(!pageName||String(x.page_name).toLowerCase()===String(pageName).toLowerCase())&&(!buttonName||String(x.button_name).toLowerCase()===String(buttonName).toLowerCase()));
+  }
+  if(!b)return {enabled:true,url:defUrl,target:'_self',attrs:`href="${esc(defUrl)}"`};
+  if(!b.is_enabled)return {enabled:false,url:'',target:'_self',attrs:''};
+  const u=b.button_url||defUrl;
+  const tgt=b.link_target==='_blank'?' target="_blank" rel="noopener"':'';
+  return {enabled:true,url:u,target:b.link_target||'_self',attrs:`href="${esc(u)}"${tgt}`};
+}
 function applyContactConfig(data){
   const ct=data.contact||{};
   WA_LIST=Array.isArray(data.whatsapp_numbers)?data.whatsapp_numbers:[];
@@ -908,10 +923,242 @@ function applyContactConfig(data){
   const waMsg=encodeURIComponent((priWa&&priWa.default_message)||'Hello Shree Devi Jewellers, I would like to know more about your jewellery.');
   const waEl=$('#wa');
   if(waEl)waEl.href='https://wa.me/'+WA_NUM+'?text='+waMsg;
+  (function applyCustomCss(){
+    let st=$('#sdj-custom-css');
+    const cc=data.custom_css;
+    const cssText=(cc&&cc.enabled&&cc.css)?String(cc.css):'';
+    if(!cssText){if(st)st.textContent='';return;}
+    if(!st){st=document.createElement('style');st.id='sdj-custom-css';document.head.appendChild(st);}
+    st.textContent=cssText;
+  })();
+  applyCmsConfig(data);
+}
+window.__SDJ_CMS=null;
+function cmsImg(slotKey,defUrl,defAlt){
+  const ov=(window.__SDJ_CMS&&window.__SDJ_CMS.images&&window.__SDJ_CMS.images[slotKey])||null;
+  if(!ov)return {src:defUrl,alt:defAlt||'',hidden:false,mob:'',tab:''};
+  if(ov.removed)return {src:'',alt:ov.alt||defAlt||'',hidden:true,mob:'',tab:''};
+  const dUrl=ov.desktop_url||defUrl;
+  const w=window.innerWidth||1280;
+  let picked=dUrl;
+  if(w<=640&&ov.mobile_url)picked=ov.mobile_url;
+  else if(w<=900&&ov.tablet_url)picked=ov.tablet_url;
+  return {src:picked,desk:dUrl,tab:ov.tablet_url||'',mob:ov.mobile_url||'',alt:(ov.alt!==undefined&&ov.alt!=='')?ov.alt:(defAlt||''),hidden:false};
+}
+function cmsTxt(key,defVal){
+  const c=window.__SDJ_CMS&&window.__SDJ_CMS.content;
+  if(c&&typeof c[key]==='string'&&c[key].trim()!=='')return c[key];
+  return defVal;
+}
+function applyCmsConfig(data){
+  const cms=data&&data.cms?data.cms:null;
+  window.__SDJ_CMS=cms;
+  const fonts=Array.isArray(data&&data.custom_fonts)?data.custom_fonts:[];
+  const stId='sdj-cms-dynamic-css';
+  let st=$('#'+stId);
+  if(!cms){if(st)st.textContent='';return;}
+  if(!st){st=document.createElement('style');st.id=stId;document.head.appendChild(st);}
+
+  // Favicon override from CMS
+  const favOv=cms.images&&cms.images.site_favicon;
+  if(favOv&&favOv.desktop_url&&!favOv.removed){const fv=$('#site-favicon');if(fv)fv.href=favOv.desktop_url;}
+
+  // Google font loader for newly chosen Google fonts
+  const gFontsMap={'Roboto':'Roboto:wght@300;400;500;700','Poppins':'Poppins:wght@300;400;500;600;700','Montserrat':'Montserrat:wght@300;400;500;600;700','Lato':'Lato:wght@300;400;700;900','Open Sans':'Open+Sans:wght@400;500;600;700','Inter':'Inter:wght@300;400;500;600;700','Nunito Sans':'Nunito+Sans:wght@300;400;600;700','Playfair Display':'Playfair+Display:wght@400;500;600;700','Cormorant Garamond':'Cormorant+Garamond:wght@400;500;600;700','EB Garamond':'EB+Garamond:wght@400;500;600;700'};
+  const neededG=new Set();
+  const ty=cms.typography||{};
+  if(ty.global_heading_font&&gFontsMap[ty.global_heading_font])neededG.add(gFontsMap[ty.global_heading_font]);
+  if(ty.global_body_font&&gFontsMap[ty.global_body_font])neededG.add(gFontsMap[ty.global_body_font]);
+  Object.values(ty.targets||{}).forEach(t=>{if(t&&t.font_family&&gFontsMap[t.font_family])neededG.add(gFontsMap[t.font_family]);});
+  if(neededG.size){
+    let gf=$('#sdj-cms-gfonts');
+    if(!gf){gf=document.createElement('link');gf.id='sdj-cms-gfonts';gf.rel='stylesheet';document.head.appendChild(gf);}
+    gf.href='https://fonts.googleapis.com/css2?family='+[...neededG].join('&family=')+'&display=swap';
+  }
+
+  let css='';
+  // Custom uploaded fonts (@font-face)
+  fonts.forEach(cf=>{
+    if(cf.font_family&&cf.file_url){
+      css+=`@font-face{font-family:'${cf.font_family}';src:url('${cf.file_url}') format('${cf.format||'woff2'}');font-weight:${cf.font_weight||'400'};font-display:swap;}\n`;
+    }
+  });
+
+  // Colors: ONLY emit CSS variable overrides if changed from baseline defaults
+  const co=cms.colors||{};
+  const defVars={primary:'#3b0021',secondary:'#5a0a35',wine:'#7a1b45',accent:'#c8963e',gold_light:'#e2b566',background:'#fbf4ea',section_bg:'#fde5cf',paragraph:'#2a1420'};
+  const varMap={primary:'--plum',secondary:'--plum2',wine:'--wine',accent:'--gold',gold_light:'--gold2',background:'--cream',section_bg:'--peach',paragraph:'--ink'};
+  const rootDecl=[];
+  Object.keys(varMap).forEach(k=>{
+    if(co[k]&&String(co[k]).toLowerCase()!==defVars[k]){rootDecl.push(`${varMap[k]}:${co[k]}`);}
+  });
+  if(rootDecl.length)css+=`:root{${rootDecl.join(';')}}\n`;
+  if(co.heading&&co.heading.toLowerCase()!=='#3b0021')css+=`h1,h2,h3,h4,.head h2{color:${co.heading}}\n`;
+  if(co.link&&co.link.toLowerCase()!=='#3b0021')css+=`a{color:${co.link}}\n`;
+  if(co.header_bg&&co.header_bg.toLowerCase()!=='#fcf6ec')css+=`header{background:${co.header_bg}}\n`;
+  if(co.nav_bg&&co.nav_bg.toLowerCase()!=='#580c31')css+=`.nav{background:${co.nav_bg}}\n`;
+  if(co.nav_text&&co.nav_text.toLowerCase()!=='#ffffff')css+=`.nav li>a{color:${co.nav_text}}\n`;
+  if(co.footer_bg&&co.footer_bg.toLowerCase()!=='#3b0021')css+=`footer{background:${co.footer_bg}}\n`;
+  if(co.footer_text&&co.footer_text.toLowerCase()!=='#d9c3bb')css+=`footer,footer p,footer a{color:${co.footer_text}}\n`;
+  if(co.price_color&&co.price_color.toLowerCase()!=='#3b0021')css+=`.pc .pr,.pi .pr{color:${co.price_color}}\n`;
+  if(co.sale_price_color&&co.sale_price_color.toLowerCase()!=='#7d6a72')css+=`.pr s{color:${co.sale_price_color}!important}\n`;
+  if(co.badge_color&&co.badge_color.toLowerCase()!=='#3b0021')css+=`.pc .tag,.bd{background:${co.badge_color}}\n`;
+
+  // Typography
+  if(ty.global_body_font&&ty.global_body_font!=='Outfit')css+=`body{font-family:'${ty.global_body_font}',Outfit,sans-serif}\n`;
+  if(ty.global_heading_font&&ty.global_heading_font!=='Jost')css+=`h1,h2,h3,h4,h5,h6,.head h2{font-family:'${ty.global_heading_font}',Jost,serif}\n`;
+  const targetSel={h1:'h1',h2:'h2',h3:'h3',h4:'h4',h5:'h5',h6:'h6',subheadings:'.eyebrow',paragraphs:'p',small:'small',caption:'.cap',buttons:'.btn',navigation:'.nav li>a',product_titles:'.pc h3,.pi h1',product_prices:'.pc .pr,.pi .pr',product_descriptions:'.pdesc',labels:'.spec td,.fld label',footer_text:'footer,footer p,footer a'};
+  const tTargets=ty.targets||{};
+  let tabCss='',mobCss='';
+  Object.keys(targetSel).forEach(tk=>{
+    const t=tTargets[tk];if(!t)return;
+    const sel=targetSel[tk];
+    const r=[];
+    if(t.font_family)r.push(`font-family:'${t.font_family}',sans-serif`);
+    if(t.size)r.push(`font-size:${t.size}${/^\d+(\.\d+)?$/.test(String(t.size))?(t.unit||'px'):''}`);
+    if(t.weight)r.push(`font-weight:${t.weight}`);
+    if(t.style)r.push(`font-style:${t.style}`);
+    if(t.transform)r.push(`text-transform:${t.transform}`);
+    if(t.decoration)r.push(`text-decoration:${t.decoration}`);
+    if(t.letter_spacing)r.push(`letter-spacing:${t.letter_spacing}`);
+    if(t.word_spacing)r.push(`word-spacing:${t.word_spacing}`);
+    if(t.line_height)r.push(`line-height:${t.line_height}`);
+    if(t.align)r.push(`text-align:${t.align}`);
+    if(t.indent)r.push(`text-indent:${t.indent}`);
+    if(t.color)r.push(`color:${t.color}`);
+    if(t.opacity)r.push(`opacity:${t.opacity}`);
+    if(t.max_width)r.push(`max-width:${t.max_width}`);
+    if(r.length)css+=`${sel}{${r.join(';')}}\n`;
+    if(t.tablet_size)tabCss+=`${sel}{font-size:${t.tablet_size}${/^\d+(\.\d+)?$/.test(String(t.tablet_size))?(t.unit||'px'):''}}\n`;
+    if(t.mobile_size)mobCss+=`${sel}{font-size:${t.mobile_size}${/^\d+(\.\d+)?$/.test(String(t.mobile_size))?(t.unit||'px'):''}}\n`;
+  });
+
+  // Header overrides
+  const hd=cms.header||{};
+  if(hd.height)css+=`header .hr{min-height:${hd.height};height:${hd.height}}\n`;
+  if(hd.logo_height&&hd.logo_height!=='64px')css+=`.logo img{height:${hd.logo_height}}\n`;
+  if(hd.menu_font_size&&hd.menu_font_size!=='13.5px')css+=`.nav li>a{font-size:${hd.menu_font_size}}\n`;
+  if(hd.menu_hover_color&&hd.menu_hover_color.toLowerCase()!=='#e2b566')css+=`.nav li>a:hover{color:${hd.menu_hover_color}}\n`;
+  if(hd.dropdown_bg&&hd.dropdown_bg.toLowerCase()!=='#ffffff')css+=`.mm{background:${hd.dropdown_bg}}\n`;
+  if(hd.sticky===false)css+=`header{position:relative}\n`;
+  if(hd.transparent)css+=`header{background:rgba(252,246,236,.82);backdrop-filter:blur(8px)}\n`;
+
+  // Global Button Design overrides
+  const bg=(cms.buttons&&cms.buttons.global)||{};
+  const br=[];
+  if(bg.font_size)br.push(`font-size:${bg.font_size}`);
+  if(bg.font_weight)br.push(`font-weight:${bg.font_weight}`);
+  if(bg.bg_color)br.push(`background:${bg.bg_color}`);
+  if(bg.text_color)br.push(`color:${bg.text_color}`);
+  if(bg.border_width&&bg.border_color)br.push(`border:${bg.border_width} solid ${bg.border_color}`);
+  if(bg.border_radius)br.push(`border-radius:${bg.border_radius}`);
+  if(bg.padding)br.push(`padding:${bg.padding}`);
+  if(bg.letter_spacing)br.push(`letter-spacing:${bg.letter_spacing}`);
+  if(bg.shadow)br.push(`box-shadow:${bg.shadow}`);
+  if(br.length)css+=`.btn{${br.join(';')}}\n`;
+  if(bg.hover_bg||bg.hover_text)css+=`.btn:hover{${bg.hover_bg?`background:${bg.hover_bg};`:''}${bg.hover_text?`color:${bg.hover_text};`:''}}\n`;
+  if(bg.hover_animation==='scale')css+=`.btn:hover{transform:scale(1.04)}\n`;
+
+  // Product Page & Card overrides
+  const pp=cms.product_page||{};
+  if(pp.img_radius)css+=`.pd .main,.pd .main img{border-radius:${pp.img_radius}}\n`;
+  if(pp.img_aspect)css+=`.pd .main{aspect-ratio:${pp.img_aspect}}\n`;
+  if(pp.title_size)css+=`.pi h1{font-size:${pp.title_size}}\n`;
+  if(pp.price_size)css+=`.pi .pr{font-size:${pp.price_size}}\n`;
+  if(pp.desc_size)css+=`.pdesc{font-size:${pp.desc_size}}\n`;
+  if(pp.desc_line_height)css+=`.pdesc{line-height:${pp.desc_line_height}}\n`;
+  if(pp.thumb_size)css+=`.pd .th img{width:${pp.thumb_size};height:${pp.thumb_size}}\n`;
+
+  const cd=cms.card_design||{};
+  if(cd.bg_color)css+=`.pc{background:${cd.bg_color}}\n`;
+  if(cd.radius)css+=`.pc{border-radius:${cd.radius};overflow:hidden}\n`;
+  if(cd.shadow)css+=`.pc{box-shadow:${cd.shadow}}\n`;
+  if(cd.img_fit&&cd.img_fit!=='cover')css+=`.pc .ph img{object-fit:${cd.img_fit}}\n`;
+  if(cd.title_color)css+=`.pc h3{color:${cd.title_color}}\n`;
+  if(cd.title_size)css+=`.pc h3{font-size:${cd.title_size}}\n`;
+  if(cd.price_color)css+=`.pc .pr{color:${cd.price_color}}\n`;
+  if(cd.price_size)css+=`.pc .pr{font-size:${cd.price_size}}\n`;
+
+  // Per-section appearance, layout, visibility, animations
+  css+=`@keyframes sdjFadeIn{from{opacity:0}to{opacity:1}}@keyframes sdjFadeUp{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}@keyframes sdjFadeDown{from{opacity:0;transform:translateY(-22px)}to{opacity:1;transform:none}}@keyframes sdjSlideLeft{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}@keyframes sdjSlideRight{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}@keyframes sdjZoomIn{from{opacity:0;transform:scale(.93)}to{opacity:1;transform:none}}@keyframes sdjZoomOut{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}\n`;
+  const glAn=cms.animations||{};
+  if(glAn.footer_divider_animated&&glAn.enabled!==false){css+=`footer h4:after{animation:fhSlide 3.2s ease-in-out infinite!important}\n`;}
+  if(glAn.enabled===false){css+=`*,*:before,*:after{animation:none!important;transition:none!important}\n`;}
+
+  Object.entries(cms.sections||{}).forEach(([sk,s])=>{
+    if(!s)return;
+    const sel=`[data-cms-sec="${sk}"]`;
+    if(s.visible===false){css+=`${sel}{display:none!important}\n`;return;}
+    const ap=s.appearance||{},ly=s.layout||{},an=s.animation||{};
+    const r=[];
+    if(ap.bg_color)r.push(`background-color:${ap.bg_color}`);
+    if(ap.bg_gradient)r.push(`background-image:${ap.bg_gradient}`);
+    else if(ap.bg_image)r.push(`background-image:url('${ap.bg_image}');background-size:${ap.bg_size||'cover'};background-position:${ap.bg_position||'center'};background-repeat:${ap.bg_repeat||'no-repeat'};background-attachment:${ap.bg_attachment||'scroll'}`);
+    if(ap.bg_blur&&Number(ap.bg_blur)>0)r.push(`backdrop-filter:blur(${ap.bg_blur}px)`);
+    if(ap.text_color)r.push(`color:${ap.text_color}`);
+    if(ap.border_radius)r.push(`border-radius:${ap.border_radius}`);
+    if(ap.box_shadow)r.push(`box-shadow:${ap.box_shadow}`);
+    if(ly.pt)r.push(`padding-top:${ly.pt}`);
+    if(ly.pb)r.push(`padding-bottom:${ly.pb}`);
+    if(ly.pl)r.push(`padding-left:${ly.pl}`);
+    if(ly.pr)r.push(`padding-right:${ly.pr}`);
+    if(ly.mt)r.push(`margin-top:${ly.mt}`);
+    if(ly.mb)r.push(`margin-bottom:${ly.mb}`);
+    if(ly.min_height)r.push(`min-height:${ly.min_height}`);
+    if(ly.align_h)r.push(`text-align:${ly.align_h}`);
+    if(an.preset&&an.preset!=='default'&&an.preset!=='none'&&glAn.enabled!==false){
+      const animMap={'fade-in':'sdjFadeIn','fade-up':'sdjFadeUp','fade-down':'sdjFadeDown','slide-left':'sdjSlideLeft','slide-right':'sdjSlideRight','zoom-in':'sdjZoomIn','zoom-out':'sdjZoomOut','smooth-reveal':'sdjFadeUp'};
+      const kf=animMap[an.preset];
+      if(kf)r.push(`animation:${kf} ${an.duration||'600ms'} ease ${an.delay||'0ms'} both`);
+    }
+    if(r.length)css+=`${sel}{${r.join(';')}}\n`;
+    if(ly.max_width)css+=`${sel}>.wrap{max-width:${ly.max_width}}\n`;
+    if(ap.heading_color)css+=`${sel} h1,${sel} h2,${sel} h3{color:${ap.heading_color}}\n`;
+    if(ap.paragraph_color)css+=`${sel} p{color:${ap.paragraph_color}}\n`;
+    if(ap.link_color)css+=`${sel} a{color:${ap.link_color}}\n`;
+  });
+
+  // Per-image appearance styles
+  Object.entries(cms.images||{}).forEach(([slot,ov])=>{
+    if(!ov||!ov.styles)return;
+    const ist=ov.styles;const sel=`[data-cms-img="${slot}"]`;const r=[];
+    if(ist.width)r.push(`width:${ist.width}`);
+    if(ist.height)r.push(`height:${ist.height}`);
+    if(ist.min_width)r.push(`min-width:${ist.min_width}`);
+    if(ist.max_width)r.push(`max-width:${ist.max_width}`);
+    if(ist.aspect_ratio)r.push(`aspect-ratio:${ist.aspect_ratio}`);
+    if(ist.fit)r.push(`object-fit:${ist.fit}`);
+    if(ist.position)r.push(`object-position:${ist.position}`);
+    if(ist.radius)r.push(`border-radius:${ist.radius}`);
+    if(ist.border_width&&ist.border_style)r.push(`border:${ist.border_width} ${ist.border_style} ${ist.border_color||'#c8963e'}`);
+    if(ist.opacity)r.push(`opacity:${ist.opacity}`);
+    if(ist.brightness||ist.contrast)r.push(`filter:${ist.brightness?`brightness(${ist.brightness}) `:''}${ist.contrast?`contrast(${ist.contrast})`:''}`);
+    if(ist.transition)r.push(`transition:${ist.transition}`);
+    if(r.length)css+=`${sel}{${r.join(';')}}\n`;
+    if(ist.hover_effect==='zoom')css+=`${sel}:hover{transform:scale(1.06)}\n`;
+    if(ist.hover_effect==='brighten')css+=`${sel}:hover{filter:brightness(1.12)}\n`;
+  });
+
+  if(tabCss)css+=`@media(max-width:900px){\n${tabCss}}\n`;
+  if(mobCss)css+=`@media(max-width:640px){\n${mobCss}}\n`;
+
+  // Advanced CMS Custom CSS (Global + Section + active Page)
+  const ac=cms.custom_css||{};
+  if(ac.enabled!==false){
+    if(ac.global)css+='\n'+ac.global+'\n';
+    Object.values(ac.sections||{}).forEach(sc=>{if(sc)css+='\n'+sc+'\n';});
+    const curHash=location.hash.slice(2).split('/')[0]||'home';
+    const pgKey=curHash===''?'home':curHash==='p'?'product':curHash==='collection'?'collections':curHash==='page'?'custom':curHash;
+    if(ac.pages&&ac.pages[pgKey])css+='\n'+ac.pages[pgKey]+'\n';
+  }
+
+  st.textContent=css;
 }
 async function syncStorefront(reroute=true){
   try{
-    const res=await fetch('/api/storefront',{cache:'no-store'});
+    const isPrev=location.search.includes('cms_preview=1');
+    let res=await fetch(isPrev?'/api/admin/cms/preview-payload':'/api/storefront',{cache:'no-store',credentials:'same-origin'});
+    if(isPrev&&!res.ok)res=await fetch('/api/storefront',{cache:'no-store'});
     if(!res.ok)return;
     const data=await res.json();
     const sig=JSON.stringify(data);
@@ -1025,7 +1272,7 @@ function rateImgSrc(cat){
   return COIN_GOLD;
 }
 function rateFallbackImg(cat){return isSilCat(cat)?'/'+SILVER_PEND:COIN_GOLD}
-const coinI=(cat,id)=>`<img class=coin ${id?'id='+id+' ':''}data-k="${esc(cat?cat.id:'')}" src="${esc(rateImgSrc(cat))}" onerror="this.onerror=null;this.src='${esc(rateFallbackImg(cat))}'" alt="${esc(cat?cat.name:'Rate')}" width=30 height=30>`;
+const coinI=(cat,id)=>{const cm=cmsImg('rate_coin_'+(cat?cat.id:''),rateImgSrc(cat),cat?cat.name:'Rate');return `<img class=coin ${id?'id='+id+' ':''}data-k="${esc(cat?cat.id:'')}" data-cms-img="rate_coin_${esc(cat?cat.id:'')}" src="${esc(cm.src)}" onerror="this.onerror=null;this.src='${esc(rateFallbackImg(cat))}'" alt="${esc(cm.alt)}" width=30 height=30>`};
 const fm=x=>{const n=Number(x);return Number.isFinite(n)&&n>0?(Number.isInteger(n)?String(n):n.toFixed(1).replace(/\.0$/,'')):'—'};
 function grMenuHTML(cats,selId){
   if(!cats.length)return '<li class=gs id=gs>Loading live rates...</li>';
@@ -1034,7 +1281,7 @@ function grMenuHTML(cats,selId){
 function ratebar(){
   if(HEADER_CFG.show_rate_bar===false)return '';
   const cats=grCats(),selId=grSel(),cur=cats.find(c=>c.id===selId)||cats[0]||null;
-  return `<div class=strip><div class="wrap strip-in"><span class=sa>${esc(HEADER_CFG.strip_text||S.strip)}</span><div class=gr id=gr><button class=grb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleGr(event)">${coinI(cur,'grc')}<span class=grt><span id=grl>${esc(cur?cur.name:'Gold & Silver Rates')}</span> - ₹ <b id=grv>${fm(cur?cur.price:0)}</b></span><svg class=chv viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class=grm id=grm role=listbox>${grMenuHTML(cats,selId)}</ul></div></div></div>`;
+  return `<div class=strip><div class="wrap strip-in"><span class=sa>${cmsTxt('strip_text',HEADER_CFG.strip_text||S.strip)}</span><div class=gr id=gr><button class=grb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleGr(event)">${coinI(cur,'grc')}<span class=grt><span id=grl>${esc(cur?cur.name:'Gold & Silver Rates')}</span> - ₹ <b id=grv>${fm(cur?cur.price:0)}</b></span><svg class=chv viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><ul class=grm id=grm role=listbox>${grMenuHTML(cats,selId)}</ul></div></div></div>`;
 }
 function paintRates(flash){
   const b=$('#grv'),menu=$('#grm');
@@ -1097,7 +1344,7 @@ async function liveRates(){
   }catch(e){}
 }
 const TRUST=[['check','BIS Hallmarked','916 Gold Purity'],['gems','Since 2003','Trusted Craftsmanship'],['rings','Zilara Silver','Authorized Dealer'],['design','Custom Designs','Bespoke Jewellery']];
-const trustHTML=()=>`<section class=tr><i class=tp></i><div class=wrap><div class="trh rev"><span class=eyebrow>The Shree Devi Promise</span></div><div class=trg>${TRUST.map((t,k)=>`<div class="tc rev" style="--i:${k}"><div class=ib><i class=pw></i><i class="pw p2"></i><i class=rg></i><i class=dh></i><i class="ico ico-${t[0]}"></i><u class="st a"></u><u class="st b"></u></div><h3>${t[1]}</h3><span class=sub>${t[2]}</span><i class=bar></i></div>`).join('')}</div></div></section>`;
+const trustHTML=()=>`<section class=tr data-cms-sec=home_trust><i class=tp></i><div class=wrap><div class="trh rev"><span class=eyebrow>${cmsTxt('home_trust_eyebrow','The Shree Devi Promise')}</span></div><div class=trg>${TRUST.map((t,k)=>`<div class="tc rev" style="--i:${k}"><div class=ib><i class=pw></i><i class="pw p2"></i><i class=rg></i><i class=dh></i><i class="ico ico-${t[0]}"></i><u class="st a"></u><u class="st b"></u></div><h3>${cmsTxt('home_trust_'+(k+1)+'_title',t[1])}</h3><span class=sub>${cmsTxt('home_trust_'+(k+1)+'_sub',t[2])}</span><i class=bar></i></div>`).join('')}</div></div></section>`;
 /* ---- live search ---- */
 let sgI=-1,pt=null;
 const hl=(t,q)=>{const i=t.toLowerCase().indexOf(q);return i<0?esc(t):esc(t.slice(0,i))+'<mark>'+esc(t.slice(i,i+q.length))+'</mark>'+esc(t.slice(i+q.length))};
@@ -1119,48 +1366,51 @@ addEventListener('keydown',e=>{if(e.key=='Escape'){closePop();const g=$('#gr');g
 const CV='<svg class=cv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg>';
 /* ===== v14 : GRT-style mega menu (All Jewellery / Gold / Silver) + custom line-icon sprite ===== */
 const SPR='<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><symbol id="ic-studs" viewBox="0 0 24 24"><circle cx="6.8" cy="12" r="4.6" style="fill:var(--ia)"/><circle cx="6.8" cy="12" r="2.1" style="fill:#fff"/><circle cx="6.8" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="17.2" cy="12" r="4.6" style="fill:var(--ia)"/><circle cx="17.2" cy="12" r="2.1" style="fill:#fff"/><circle cx="17.2" cy="12" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="ic-hangings" viewBox="0 0 24 24"><circle cx="7" cy="5.6" r="1.5" style="fill:var(--ia)"/><path d="M7 7.1v2.7"/><path d="M7 9.8c2.2 2.4 3.1 4.2 3.1 5.9a3.1 3.1 0 0 1-6.2 0c0-1.7.9-3.5 3.1-5.9z" style="fill:var(--ia)"/><circle cx="17" cy="5.6" r="1.5" style="fill:var(--ia)"/><path d="M17 7.1v2.7"/><path d="M17 9.8c2.2 2.4 3.1 4.2 3.1 5.9a3.1 3.1 0 0 1-6.2 0c0-1.7.9-3.5 3.1-5.9z" style="fill:var(--ia)"/></symbol><symbol id="ic-drops" viewBox="0 0 24 24"><circle cx="6.5" cy="4.2" r="1.4" style="fill:var(--ia)"/><path d="M6.5 5.6V7"/><path d="M6.5 7c3 3.3 4 5.6 4 8a4 4 0 0 1-8 0c0-2.4 1-4.7 4-8z" style="fill:var(--ia)"/><circle cx="6.5" cy="15" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="4.2" r="1.4" style="fill:var(--ia)"/><path d="M17.5 5.6V7"/><path d="M17.5 7c3 3.3 4 5.6 4 8a4 4 0 0 1-8 0c0-2.4 1-4.7 4-8z" style="fill:var(--ia)"/><circle cx="17.5" cy="15" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-jhumkas" viewBox="0 0 24 24"><circle cx="6.5" cy="3.4" r="1.3" style="fill:var(--ia)"/><path d="M6.5 4.7v2.9"/><path d="M2.0 17.2L3.5 12.2a3 4.6 0 0 1 6 0l1.5 5z" style="fill:var(--ia)"/><path d="M2.75 14.8h7.5"/><circle cx="6.5" cy="19.8" r="1.1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="3.4" r="1.3" style="fill:var(--ia)"/><path d="M17.5 4.7v2.9"/><path d="M13.0 17.2L14.5 12.2a3 4.6 0 0 1 6 0l1.5 5z" style="fill:var(--ia)"/><path d="M13.75 14.8h7.5"/><circle cx="17.5" cy="19.8" r="1.1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-hoops" viewBox="0 0 24 24"><path fill-rule="evenodd" style="fill:var(--ia)" d="M1.7000000000000002 9.4a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0zM3.5 9.4a3 3 0 1 0 6 0a3 3 0 1 0-6 0z"/><circle cx="6.5" cy="16.3" r="1.5" style="fill:var(--ia)"/><path fill-rule="evenodd" style="fill:var(--ia)" d="M12.7 9.4a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0zM14.5 9.4a3 3 0 1 0 6 0a3 3 0 1 0-6 0z"/><circle cx="17.5" cy="16.3" r="1.5" style="fill:var(--ia)"/></symbol><symbol id="ic-pendant" viewBox="0 0 24 24"><path d="M5.5 3 12 9.4 18.5 3"/><circle cx="12" cy="10.8" r="1.4" style="fill:var(--ia)"/><path d="M12 12.7c2.6 2.8 3.6 4.6 3.6 6.2a3.6 3.6 0 0 1-7.2 0c0-1.6 1-3.4 3.6-6.2z" style="fill:var(--ia)"/><circle cx="12" cy="18.2" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-ring" viewBox="0 0 24 24"><circle cx="12" cy="15.6" r="5.3"/><circle cx="12" cy="7.9" r="2.7" style="fill:var(--ia)"/><circle cx="12" cy="7.9" r="1" style="fill:#fff"/><path d="M12 1.9v1.3M7.8 3.4l.9.9M16.2 3.4l-.9.9"/></symbol><symbol id="ic-engage" viewBox="0 0 24 24"><circle cx="12" cy="16.5" r="5.1"/><path d="M7.8 5.8 9.9 3h4.2l2.1 2.8L12 10.8z" style="fill:var(--ia)"/><path d="M7.8 5.8h8.4M10.5 5.8 12 3l1.5 2.8M10.3 5.8 12 10.8l1.7-5"/><path d="M20 2.6v2.6M18.7 3.9h2.6"/></symbol><symbol id="ic-casualring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="5.2"/><circle cx="12.00" cy="5.30" r=".8" fill="currentColor" stroke="none"/><circle cx="9.17" cy="5.93" r=".8" fill="currentColor" stroke="none"/><circle cx="14.83" cy="5.93" r=".8" fill="currentColor" stroke="none"/><circle cx="6.87" cy="7.69" r=".8" fill="currentColor" stroke="none"/><circle cx="17.13" cy="7.69" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="ic-adjring" viewBox="0 0 24 24"><path d="M9.4 6.9A6.9 6.9 0 1 0 14.6 6.9"/><circle cx="9.1" cy="5.9" r="1.5" style="fill:var(--ia)"/><circle cx="14.9" cy="5.9" r="1.5" style="fill:var(--ia)"/></symbol><symbol id="ic-bangles" viewBox="0 0 24 24"><path d="M3.5 7.4v2.3a8.5 3.1 0 0 0 17 0V7.4" style="fill:var(--ia)"/><ellipse cx="12" cy="7.4" rx="8.5" ry="3.1" style="fill:#fff"/><path d="M3.5 14.2v2.3a8.5 3.1 0 0 0 17 0V14.2" style="fill:var(--ia)"/><ellipse cx="12" cy="14.2" rx="8.5" ry="3.1" style="fill:#fff"/></symbol><symbol id="ic-cuff" viewBox="0 0 24 24"><path d="M3.5 8.2Q12 3.4 20.5 8.2v7.6Q12 20.6 3.5 15.8z" style="fill:var(--ia)"/><circle cx="12" cy="12" r="1.9" style="fill:#fff"/><circle cx="12" cy="12" r=".7" fill="currentColor" stroke="none"/><path d="M5.8 10.4v3.2M18.2 10.4v3.2"/></symbol><symbol id="ic-chainbr" viewBox="0 0 24 24"><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(19.90 12.00) rotate(90)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(17.59 17.59) rotate(135)" /><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(12.00 19.90) rotate(180)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(6.41 17.59) rotate(225)" /><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(4.10 12.00) rotate(270)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(6.41 6.41) rotate(315)" /><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(12.00 4.10) rotate(360)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(17.59 6.41) rotate(405)" /></symbol><symbol id="ic-banglebr" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6.4" style="fill:var(--ia)"/><ellipse cx="12" cy="12" rx="6.6" ry="3.9" style="fill:#fff"/><path d="M12 16.6l1.4 1.6L12 19.8l-1.4-1.6z" style="fill:var(--ia)" transform="translate(0 -.5)"/></symbol><symbol id="ic-adjbr" viewBox="0 0 24 24"><path d="M9.2 7.2A9 6.1 0 1 0 14.8 7.2"/><circle cx="8.7" cy="6.4" r="1.6" style="fill:var(--ia)"/><circle cx="15.3" cy="6.4" r="1.6" style="fill:var(--ia)"/><path d="M10 19.1h4"/></symbol><symbol id="ic-mangalsutra" viewBox="0 0 24 24"><path d="M4.5 3C5 11 8.5 15.4 12 16c3.5-.6 7-5 7.5-13" stroke-dasharray=".1 2.7" stroke-width="2"/><path d="M7.8 3c.4 6 2.2 8.8 4.2 9.4 2-.6 3.8-3.4 4.2-9.4"/><path d="M12 12.4V16"/><circle cx="12" cy="19" r="2.7" style="fill:var(--ia)"/><circle cx="12" cy="19" r=".9" fill="currentColor" stroke="none"/></symbol><symbol id="ic-chain" viewBox="0 0 24 24"><g transform="translate(12 12) rotate(-45) scale(1.12) translate(-12 -12)"><rect x="1.55" y="9.5" width="8.5" height="5" rx="2.5" style="fill:var(--ia)"/><rect x="7.75" y="10.8" width="8.5" height="2.4" rx="1.2"/><rect x="13.95" y="9.5" width="8.5" height="5" rx="2.5" style="fill:var(--ia)"/></g></symbol><symbol id="ic-necklace" viewBox="0 0 24 24"><path d="M4 3.5C4 12.5 7.5 17 12 17s8-4.5 8-13.5"/><path d="M7.4 3.5c.3 6 2.1 9 4.6 9s4.3-3 4.6-9" stroke-dasharray=".1 2.3" stroke-width="1.8"/><path d="M12 17.6l2.3 2.6-2.3 2.6-2.3-2.6z" style="fill:var(--ia)"/></symbol><symbol id="ic-shortneck" viewBox="0 0 24 24"><path d="M4 5.5C4.6 11.5 8 14.5 12 14.5s7.4-3 8-9"/><path d="M7.2 5c.6 3 2.4 4.9 4.8 4.9s4.2-1.9 4.8-4.9" stroke-dasharray=".1 2.4" stroke-width="1.8"/><path d="M12 16.2c1.6 1.7 2.2 2.9 2.2 4a2.2 2.2 0 0 1-4.4 0c0-1.1.6-2.3 2.2-4z" style="fill:var(--ia)"/></symbol><symbol id="ic-longneck" viewBox="0 0 24 24"><path d="M7.5 3C6 12 8.6 18.4 12 18.4S18 12 16.5 3"/><circle cx="12" cy="20.4" r="2.3" style="fill:var(--ia)"/><circle cx="12" cy="20.4" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="ic-choker" viewBox="0 0 24 24"><path d="M3 6.5Q12 16 21 6.5V10Q12 19.5 3 10z" style="fill:var(--ia)"/><circle cx="12" cy="13.1" r="1.7" style="fill:#fff"/><circle cx="12" cy="13.1" r=".7" fill="currentColor" stroke="none"/><circle cx="7.4" cy="10.9" r=".7" fill="currentColor" stroke="none"/><circle cx="16.6" cy="10.9" r=".7" fill="currentColor" stroke="none"/></symbol><symbol id="ic-nosepin" viewBox="0 0 24 24"><circle cx="9.4" cy="9" r="4.6" style="fill:var(--ia)"/><circle cx="9.4" cy="9" r="1.9" style="fill:#fff"/><path d="M13 12.4c3.6 1.6 6.7 3 6.2 6-.2 1.6-1.9 2.4-3.4 1.9"/></symbol><symbol id="ic-anklet" viewBox="0 0 24 24"><path d="M3 9Q12 16 21 9"/><circle cx="7.5" cy="13.5" r="1.7" style="fill:var(--ia)"/><circle cx="12" cy="14.4" r="1.7" style="fill:var(--ia)"/><circle cx="16.5" cy="13.5" r="1.7" style="fill:var(--ia)"/><circle cx="3" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="21" cy="9" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-toering" viewBox="0 0 24 24"><circle cx="12" cy="15" r="6"/><circle cx="12" cy="3.9" r="1.35" style="fill:var(--ia)"/><circle cx="14.1" cy="6" r="1.35" style="fill:var(--ia)"/><circle cx="12" cy="8.1" r="1.35" style="fill:var(--ia)"/><circle cx="9.9" cy="6" r="1.35" style="fill:var(--ia)"/><circle cx="12" cy="6" r=".7" fill="currentColor" stroke="none"/></symbol><symbol id="ic-female" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5" style="fill:var(--ia)"/><path d="M12 14v7.4M8.8 18.2h6.4"/></symbol><symbol id="ic-male" viewBox="0 0 24 24"><circle cx="10" cy="14" r="5" style="fill:var(--ia)"/><path d="M13.6 10.4 20 4M14.8 4H20v5.2"/></symbol><symbol id="ic-kids" viewBox="0 0 24 24"><circle cx="12" cy="13.2" r="7.6" style="fill:var(--ia)"/><path d="M12 5.6C11 4 12.4 2.4 14.2 3.3"/><circle cx="9.1" cy="12.6" r=".95" fill="currentColor" stroke="none"/><circle cx="14.9" cy="12.6" r=".95" fill="currentColor" stroke="none"/><path d="M9.4 16Q12 18.3 14.6 16"/></symbol><symbol id="ic-articles" viewBox="0 0 24 24"><path d="M8.5 3h7l-1 4c2.8 1.4 4 3.8 4 6.6 0 3.8-2.6 6.4-6.5 6.4s-6.5-2.6-6.5-6.4c0-2.8 1.2-5.2 4-6.6z" style="fill:var(--ia)"/><path d="M8.5 3h7M9 11.5c1 1 5 1 6 0"/></symbol><symbol id="ic-voucher" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="1.5" style="fill:var(--ia)"/><path d="M12 9v11M3 13h18"/><path d="M12 9C11 5.6 7.4 5.4 7.4 7.4S10.6 9 12 9zM12 9c1-3.4 4.6-3.6 4.6-1.6S13.4 9 12 9z"/></symbol><symbol id="ic-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.8-4.7-7.8-10.4A4.3 4.3 0 0 1 12 7.7a4.3 4.3 0 0 1 7.8 2.4c0 5.7-7.8 10.4-7.8 10.4z" style="fill:var(--ia)"/></symbol><symbol id="ic-cake" viewBox="0 0 24 24"><rect x="4.5" y="12" width="15" height="8" rx="1" style="fill:var(--ia)"/><path d="M4.5 15.5c2 1.6 3.4 1.6 5 0s3.4-1.6 5 0 3.4 1.6 5 0M12 12V8.5"/><path d="M12 7.6c-1.3-1.2-.8-2.6 0-3.6.8 1 1.3 2.4 0 3.6z"/></symbol><symbol id="ic-wedding" viewBox="0 0 24 24"><circle cx="8.8" cy="14.5" r="5" /><circle cx="15.2" cy="14.5" r="5" style="fill:var(--ia)"/><path d="M12 3.2l1.3 1.8-1.3 1.6-1.3-1.6z"/></symbol><symbol id="ic-lamp" viewBox="0 0 24 24"><path d="M3 12.5h18c0 4.4-3.8 7.5-9 7.5s-9-3.1-9-7.5z" style="fill:var(--ia)"/><path d="M12 10.8c-2.3-2.1-1.7-4.8 0-6.6 1.7 1.8 2.3 4.5 0 6.6z"/></symbol><symbol id="ic-pen" viewBox="0 0 24 24"><path d="M4 20l1.1-4.2L16.2 4.7l3.1 3.1L8.2 18.9z" style="fill:var(--ia)"/><path d="M14.2 6.7l3.1 3.1M4 20l4.2-1.1"/></symbol><symbol id="ic-pricetag" viewBox="0 0 24 24"><path d="M3.5 4.5h8.2l8.8 8.8-7.2 7.2-8.8-8.8z" style="fill:var(--ia)"/><circle cx="8" cy="9" r="1.3" fill="currentColor" stroke="none"/></symbol><symbol id="ic-unisex" viewBox="0 0 24 24"><circle cx="9" cy="12" r="5" style="fill:var(--ia)"/><circle cx="15" cy="12" r="5"/></symbol><symbol id="ic-gem" viewBox="0 0 24 24"><path d="M6.2 4h11.6l3.7 5.2L12 20.5 2.5 9.2z" style="fill:var(--ia)"/><path d="M2.5 9.2h19M9 4 7.4 9.2 12 20.5M15 4l1.6 5.2L12 20.5"/></symbol></defs></svg>';
-const gi=(h,k,t)=>`<a class=mi href="${h}"><span class=ico><svg viewBox="0 0 24 24" aria-hidden=true><use href="#ic-${k}"/></svg></span><span class=lb>${esc(t)}</span></a>`;
+const gi=(h,k,t)=>`<a class=mi href="${h}"><span class=lb>${esc(t)}</span></a>`;
 const mp=(h,img,sm,t,pos)=>`<a href="${h}"><img src="${img}" alt="" loading=lazy${pos?` style="object-position:${pos}"`:''}><span><small>${sm}</small>${esc(t)}</span></a>`;
 /* item = [label, icon, search keyword] */
 const MG={
-all:[['Earrings','drops','earring'],['Pendant','pendant','pendant'],['Rings','ring','ring'],['Bangles & Bracelets','bangles','bangle'],['Mangalsutra','mangalsutra','mangalsutra'],['Chain','chain','chain'],['Necklace','necklace','necklace'],['Nosepin','nosepin','nosepin'],['Anklets','anklet','anklet'],['Toe Rings','toering','toe ring']],
-gen:[['Female','female','female'],['Male','male','male'],['Kids & Teens','kids','kid']],
-ear:[['Studs','studs','stud'],['Hangings','hangings','hanging'],['Drops','drops','drop'],['Jhumkas','jhumkas','jhumka'],['Hoops & Bali','hoops','hoop']],
-gBan:[['Bangles','bangles','bangle'],['Cuff Bracelets','cuff','cuff'],['Chain Bracelets','chainbr','chain bracelet'],['Bangle Bracelets','banglebr','bangle bracelet']],
-sBan:[['Bangles','bangles','bangle'],['Chain Bracelets','chainbr','chain bracelet'],['Cuff Bracelets','cuff','cuff'],['Adjustable Bracelets','adjbr','adjustable bracelet']],
-gRing:[['Engagement Rings','engage','engagement'],['Casual Rings','casualring','casual ring']],
-sRing:[['Adjustable Rings','adjring','adjustable ring'],['Casual Rings','casualring','casual ring']],
-gNeck:[['Short Necklace','shortneck','short necklace'],['Long Necklace','longneck','long necklace']],
-sNeck:[['Choker','choker','choker'],['Short Necklace','shortneck','short necklace']]};
+all:[['Earrings','','earring'],['Pendant','','pendant'],['Rings','','ring'],['Bangles & Bracelets','','bangle'],['Mangalsutra','','mangalsutra'],['Chain','','chain'],['Necklace','','necklace'],['Nosepin','','nosepin'],['Anklets','','anklet'],['Toe Rings','','toe ring']],
+gen:[['Female','','female'],['Male','','male'],['Kids & Teens','','kid']],
+ear:[['Studs','','stud'],['Hangings','','hanging'],['Drops','','drop'],['Jhumkas','','jhumka'],['Hoops & Bali','','hoop']],
+gBan:[['Bangles','','bangle'],['Cuff Bracelets','','cuff'],['Chain Bracelets','','chain bracelet'],['Bangle Bracelets','','bangle bracelet']],
+sBan:[['Bangles','','bangle'],['Chain Bracelets','','chain bracelet'],['Cuff Bracelets','','cuff'],['Adjustable Bracelets','','adjustable bracelet']],
+gRing:[['Engagement Rings','','engagement'],['Casual Rings','','casual ring']],
+sRing:[['Adjustable Rings','','adjustable ring'],['Casual Rings','','casual ring']],
+gNeck:[['Short Necklace','','short necklace'],['Long Necklace','','long necklace']],
+sNeck:[['Choker','','choker'],['Short Necklace','','short necklace']]};
 function navHTML(){const cL=c=>'#/shop/'+encodeURIComponent(c),g=(S.cats[0]&&S.cats[0].n)||'916 Gold Jewellery',sv=(S.cats[1]&&S.cats[1].n)||'92.5 Sterling Silver',mg=(S.cats[2]&&S.cats[2].n)||MCAT,cu2=S.cats[3]?S.cats[3].n:'Customized Jewellery';
 /* a menu entry opens a keyword search once matching products exist; until then it opens that section's listing */
 const has=k=>S.products.some(p=>[p.name,p.coll,p.cat,p.desc].join(' ').toLowerCase().includes(k));
 const tl=(c,k)=>has(k)?'#/shop/q:'+encodeURIComponent(k):cL(c);
 const grp=(c,h,k,it)=>`<div>${it?`<h4>${esc(h)}</h4>${it.map(x=>gi(tl(c,x[2]),x[1],x[0])).join('')}`:`<h4><a class=mh href="${tl(c,k)}">${esc(h)}</a></h4>`}</div>`;
-const dd=(h,label,inner,cls,tgt)=>`<li class="dd${cls?' '+cls:''}"><a href="${h}"${tgt||''} aria-haspopup=true aria-expanded=false>${label}${CV}</a><div class=mm><div class="mmw gm">${inner}</div></div></li>`;
+const dd=(h,label,inner,cls,tgt,ico)=>`<li class="dd${cls?' '+cls:''}"><a href="${h}"${tgt||''} aria-haspopup=true aria-expanded=false><span class=nav-lbl>${mIco(ico,15)}<span>${label}</span></span>${CV}</a><div class=mm><div class="mmw gm">${inner}</div></div></li>`;
 const allM=`<div class="mmc gm c2">${grp('','All Jewellery','',MG.all)}${grp('','Gender','',MG.gen)}</div><div class=mp>${mp(cL(mg),'images/hero-mugappu.jpg','New Collection',mg,'62% 50%')}${mp(cL(sv),'images/coll-silver.jpg','Authorized Dealer','Zilara Silver','50% 38%')}</div>`;
 const goldM=`<div class="mmc gm">${grp(g,'Earrings','',MG.ear)}${grp(g,'Bangle & Bracelets','',MG.gBan)}${grp(g,'Gender','',MG.gen)}${grp(g,'Rings','',MG.gRing)}${grp(g,'Necklace','',MG.gNeck)}</div><div class=mp>${mp(cL(g),'images/coll-gold.jpg','916 Gold','Explore Gold','50% 35%')}${mp(cL(g),'images/hero2.jpg','Heritage Designs','Shop Gold','70% 50%')}</div>`;
 const silvM=`<div class="mmc gm">${grp(sv,'Earrings','',MG.ear)}${grp(sv,'Bangle & Bracelets','',MG.sBan)}${grp(sv,'Gender','',MG.gen)}${grp(sv,'Rings','',MG.sRing)}${grp(sv,'Necklace','',MG.sNeck)}</div><div class=mp>${mp(cL(sv),'images/coll-silver.jpg','92.5 Sterling','Explore Silver','50% 38%')}${mp(cL(sv),'images/cat-silver.jpg','Zilara Silver','Shop Silver','50% 40%')}</div>`;
 const gx=(h,img,t)=>`<a class=mi href="${h}"><span class=ico><img src="${img}" alt="" loading=lazy></span><span class=lb>${esc(t)}</span></a>`;
 const pr=(lo,hi)=>'#/shop/p:'+lo+'-'+hi;
-const giftM=`<div class="mmc gm c4 gf"><div><h4>Gifts For All</h4>${gi(tl(g,'gold coin'),'gem','Gold Coins')}${gi(tl(sv,'silver coin'),'ring','Silver Coins')}${gi(tl(sv,'article'),'articles','Silver Articles')}${gi('#/contact','voucher','Gift Voucher')}</div><div><h4>Shop by Occasion</h4>${gi(tl(g,'anniversary'),'heart','Anniversary')}${gi(tl(g,'birthday'),'cake','Birthday')}${gi(tl(g,'wedding'),'wedding','Wedding')}${gi(tl(g,'auspicious'),'lamp','Auspicious')}${gi(cL(cu2),'pen','Personalized')}</div><div><h4>Shop By Price</h4>${gi(pr(0,10000),'pricetag','<10K')}${gi(pr(10000,20000),'pricetag','10-20K')}${gi(pr(20000,30000),'pricetag','20-30K')}${gi(pr(30000,50000),'pricetag','30-50K')}${gi(pr(50000,100000),'pricetag','50K-1L')}${gi(pr(100000,0),'pricetag','1L & Above')}</div><div><h4>Shop By Recipient</h4>${gi(tl(g,'male'),'male','His')}${gi(tl(g,'female'),'female','Her')}${gi(tl(g,'unisex'),'unisex','Unisex')}</div></div>`;
+const giftM=`<div class="mmc gm c4 gf"><div><h4>Gifts For All</h4>${gi(tl(g,'gold coin'),'','Gold Coins')}${gi(tl(sv,'silver coin'),'','Silver Coins')}${gi(tl(sv,'article'),'','Silver Articles')}${gi('#/contact','','Gift Voucher')}</div><div><h4>Shop by Occasion</h4>${gi(tl(g,'anniversary'),'','Anniversary')}${gi(tl(g,'birthday'),'','Birthday')}${gi(tl(g,'wedding'),'','Wedding')}${gi(tl(g,'auspicious'),'','Auspicious')}${gi(cL(cu2),'','Personalized')}</div><div><h4>Shop By Price</h4>${gi(pr(0,10000),'','<10K')}${gi(pr(10000,20000),'','10-20K')}${gi(pr(20000,30000),'','20-30K')}${gi(pr(30000,50000),'','30-50K')}${gi(pr(50000,100000),'','50K-1L')}${gi(pr(100000,0),'','1L & Above')}</div><div><h4>Shop By Recipient</h4>${gi(tl(g,'male'),'','His')}${gi(tl(g,'female'),'','Her')}${gi(tl(g,'unisex'),'','Unisex')}</div></div>`;
 const megaMap={mega_all:{href:'#/shop/',inner:allM,cls:'',mmcCls:'c2',mp:`<div class=mp>${mp(cL(mg),'images/hero-mugappu.jpg','New Collection',mg,'62% 50%')}${mp(cL(sv),'images/coll-silver.jpg','Authorized Dealer','Zilara Silver','50% 38%')}</div>`},mega_gold:{href:cL(g),inner:goldM,cls:'',mmcCls:'',mp:`<div class=mp>${mp(cL(g),'images/coll-gold.jpg','916 Gold','Explore Gold','50% 35%')}${mp(cL(g),'images/hero2.jpg','Heritage Designs','Shop Gold','70% 50%')}</div>`},mega_silver:{href:cL(sv),inner:silvM,cls:'sil',mmcCls:'',mp:`<div class=mp>${mp(cL(sv),'images/coll-silver.jpg','92.5 Sterling','Explore Silver','50% 38%')}${mp(cL(sv),'images/cat-silver.jpg','Zilara Silver','Shop Silver','50% 40%')}</div>`},mega_gift:{href:'#/shop/',inner:giftM,cls:'gift',mmcCls:'c4 gf',mp:''}};
 const nBg=HEADER_CFG.nav_bg&&HEADER_CFG.nav_bg.toLowerCase()!=='#580c31'?`background:${esc(HEADER_CFG.nav_bg)};`:'';
 const nCol=HEADER_CFG.nav_text&&HEADER_CFG.nav_text.toLowerCase()!=='#ffffff'?`color:${esc(HEADER_CFG.nav_text)};`:'';
 const navStyle=nBg?` style="${nBg}"`:'';
 const linkStyle=nCol?` style="${nCol}"`:'';
+const renderMenuSvg=ic=>ic&&window.SDJ_LUCIDE?window.SDJ_LUCIDE.renderSvg(ic,{size:20}):'';
 const subLink=(ch,isSub)=>{
   const u=esc(ch.url||'#/'),t=ch.open_in_new_tab?' target=_blank rel=noopener':'';
-  if(ch.icon&&!isSub)return `<a class=mi href="${u}"${t}><span class=ico><svg viewBox="0 0 24 24" aria-hidden=true><use href="#ic-${esc(ch.icon)}"/></svg></span><span class=lb>${esc(ch.label||'Link')}</span></a>`;
+  const icSvg=ch.icon?renderMenuSvg(ch.icon):'';
+  if(icSvg)return `<a class="mi${isSub?' sub':''}" href="${u}"${t}><span class=ico>${icSvg}</span><span class=lb>${esc(ch.label||'Link')}</span></a>`;
   return `<a class="mi${isSub?' sub':''}" href="${u}"${t}><span class=lb>${esc(ch.label||'Link')}</span></a>`;
 };
 const renderMegaFromDb=(m,mm)=>{
   const cols=m.children.map(grp=>{
     const children=Array.isArray(grp.children)?grp.children:[];
+    const hIco=grp.icon?mIco(grp.icon,16)+' ':'';
     if(!children.length){
-      return `<div><h4><a class=mh href="${esc(grp.url||m.url||'#/')}"${grp.open_in_new_tab?' target=_blank rel=noopener':''}>${esc(grp.label)}</a></h4></div>`;
+      return `<div><h4><a class=mh href="${esc(grp.url||m.url||'#/')}"${grp.open_in_new_tab?' target=_blank rel=noopener':''}>${hIco}${esc(grp.label)}</a></h4></div>`;
     }
-    return `<div><h4>${esc(grp.label)}</h4>${children.map(ch=>subLink(ch,false)+(Array.isArray(ch.children)?ch.children.map(gch=>subLink(gch,true)).join(''):'')).join('')}</div>`;
+    return `<div><h4>${hIco}${esc(grp.label)}</h4>${children.map(ch=>subLink(ch,false)+(Array.isArray(ch.children)?ch.children.map(gch=>subLink(gch,true)).join(''):'')).join('')}</div>`;
   }).join('');
   return `<div class="mmc gm${mm.mmcCls?' '+mm.mmcCls:''}">${cols}</div>${mm.mp||''}`;
 };
@@ -1184,16 +1434,16 @@ if(Array.isArray(S.menus)&&S.menus.length){
     if(megaMap[mType]){
       const mm=megaMap[mType];
       const inner=(Array.isArray(m.children)&&m.children.length)?renderMegaFromDb(m,mm):mm.inner;
-      return dd(esc(m.url||mm.href),lbl,inner,mm.cls,tgt);
+      return dd(esc(m.url||mm.href),lbl,inner,mm.cls,tgt,m.icon||'');
     }
     if(Array.isArray(m.children)&&m.children.length){
-      return dd(url,lbl,renderCustomDropdown(m),'cust',tgt);
+      return dd(url,lbl,renderCustomDropdown(m),'cust',tgt,m.icon||'');
     }
-    return `<li><a href="${url}"${tgt}${linkStyle}>${lbl}</a></li>`;
+    return `<li><a href="${url}"${tgt}${linkStyle}><span class=nav-lbl>${mIco(m.icon||'',15)}<span>${lbl}</span></span></a></li>`;
   }).join('');
-  if(navItems.trim())return `<div class="nav navwrap"${navStyle}>${SPR}<div class=wrap><ul>${navItems}</ul></div></div>`;
+  if(navItems.trim())return `<div class="nav navwrap"${navStyle}><div class=wrap><ul>${navItems}</ul></div></div>`;
 }
-return `<div class="nav navwrap"${navStyle}>${SPR}<div class=wrap><ul>
+return `<div class="nav navwrap"${navStyle}><div class=wrap><ul>
 <li><a href="#/">Home</a></li>
 <li><a href="#/about">About Us</a></li>
 ${dd('#/shop/','All Jewellery',allM)}
@@ -1212,29 +1462,32 @@ if(!e.target.closest('.nav')){document.querySelectorAll('.nav li.dd.open').forEa
 function header(){
 const hBg=HEADER_CFG.bg_color&&HEADER_CFG.bg_color.toLowerCase()!=='#fcf6ec'&&HEADER_CFG.bg_color.toLowerCase()!=='#ffffff'?`background:${esc(HEADER_CFG.bg_color)};`:'';
 const hStyle=hBg?` style="${hBg}"`:'';
-const logoUrl=HEADER_CFG.logo||HEADER_CFG.logo_url||APPEARANCE_CFG.logo_url||'images/logo.png';
+const logoCm=cmsImg('header_logo',HEADER_CFG.logo||HEADER_CFG.logo_url||APPEARANCE_CFG.logo_url||'images/logo.png','Shree Devi Jewellers');
 const srch=HEADER_CFG.show_search!==false?`<div class=sbox><form class=search role=search onsubmit="event.preventDefault();$('#sg').classList.remove('on');location.hash='#/shop/q:'+encodeURIComponent(this.q.value)"><input name=q id=sq autocomplete=off aria-label="Search jewellery" placeholder="Search chains, pendants, mugappu…" oninput="sug()" onfocus="sug()" onkeydown="sgKey(event)"><button aria-label="Search">${svg.s}</button></form><div class=sg id=sg role=listbox></div></div>`:'<div style="flex:1"></div>';
 const hdrPhones=getHeaderPhones();
 const phLink=(HEADER_CFG.show_phone!==false&&hdrPhones.length)?`<div class=hph-wrap>${hdrPhones.map(p=>`<a class=hph href="tel:${esc(p.dial)}" aria-label="Call ${esc(p.display)}" title="${esc(p.label&&p.label!==p.display?p.label+': '+p.display:p.display)}"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><em>${esc(p.display)}</em></a>`).join('')}</div>`:'';
 const wiLink=HEADER_CFG.show_wishlist!==false?`<a href="#/shop/w:"><i class=ib2>${svg.h}<b class=bdg id=wcnt${wish.length?'':' hidden'}>${wish.length}</b></i><span>Wishlist</span></a>`:'';
 const acLink=HEADER_CFG.show_account!==false?`<a href="#/${cu?'account':'login'}">${svg.u}<span>${cu?esc(cu.name.split(' ')[0]):'Login'}</span></a>`:'';
 const bgLink=HEADER_CFG.show_bag!==false?`<a onclick="openCart()"><i class=ib2>${svg.b}<b class=bdg id=bcnt${cart.length?'':' hidden'}>${cart.length}</b></i><span>Bag</span></a>`:'';
-return `${ratebar()}<header${hStyle}><div class="wrap hr"><button class=burger onclick="$('.navwrap').classList.toggle('open')">☰</button><a class=logo href="#/"><img src="${esc(logoUrl)}" alt="Shree Devi Jewellers"></a>
+const festPlg=getActivePlugin('festive-announcement-ribbon');
+const festHtml=festPlg?`<div class=plg-festive style="background:#5a0a35;color:#fde5cf;text-align:center;font-size:12.5px;padding:7px 14px;border-bottom:1px solid #c8963e66">${esc(festPlg.config?.message||'Festive Season Special')} ${festPlg.config?.link_text?`<a href="${esc(festPlg.config.link_url||'#/shop/')}" style="color:#e2b566;font-weight:600;margin-left:8px;text-decoration:underline">${esc(festPlg.config.link_text)}</a>`:''}</div>`:'';
+return `${festHtml}${ratebar()}<header data-cms-sec=header_bar${hStyle}><div class="wrap hr"><button class=burger onclick="$('.navwrap').classList.toggle('open')">☰</button><a class=logo href="#/"><img data-cms-img=header_logo src="${esc(logoCm.src)}" alt="${esc(logoCm.alt)}"></a>
 ${srch}
 <div class=ic>${phLink}${wiLink}${acLink}${bgLink}</div></div>
 ${navHTML()}</header>`}
 function footer(){
 const socLinks=FOOTER_CFG.show_social!==false?[['Instagram',SOCIAL.instagram],['Facebook',SOCIAL.facebook],['YouTube',SOCIAL.youtube],['Pinterest',SOCIAL.pinterest]].filter(x=>x[1]):[];
-const fLogo=FOOTER_CFG.logo||FOOTER_CFG.logo_url||APPEARANCE_CFG.footer_logo_url||'images/logo-gold.png';
+const fLogoCm=cmsImg('footer_logo',FOOTER_CFG.logo||FOOTER_CFG.logo_url||APPEARANCE_CFG.footer_logo_url||'images/logo-gold.png','Shree Devi Jewellers');
+const fLogo=fLogoCm.src;
 const fBg=FOOTER_CFG.bg_color&&FOOTER_CFG.bg_color.toLowerCase()!=='#3b0021'?`background:${esc(FOOTER_CFG.bg_color)};`:'';
 const fCol=FOOTER_CFG.text_color&&FOOTER_CFG.text_color.toLowerCase()!=='#d9c3bb'?`color:${esc(FOOTER_CFG.text_color)};`:'';
 const fStyle=(fBg||fCol)?` style="${fBg}${fCol}"`:'';
 const extraList=FOOTER_CFG.custom_sections||FOOTER_CFG.extra_sections||[];
-const extraSecs=extraList.map(sec=>`<div><h4>${esc(sec.title||'Links')}</h4>${(sec.links||[]).map(l=>`<a href="${esc(l.url||'#/')}">${esc(l.label||'Link')}</a>`).join('')}</div>`).join('');
+const extraSecs=extraList.map(sec=>`<div><h4>${esc(sec.title||'Links')}</h4>${(sec.links||[]).map(l=>`<a href="${esc(l.url||'#/')}"${l.open_in_new_tab?' target=_blank rel=noopener':''}>${esc(l.label||'Link')}</a>`).join('')}</div>`).join('');
 const fPhs=getHeaderPhones().length?getHeaderPhones():getActivePhones();
 const contactCol=FOOTER_CFG.show_contact!==false?`<div><h4>Visit Us</h4><p class=addr>${esc(AD)}</p>${fPhs.map(p=>`<a href="tel:${esc(p.dial)}">${esc(p.display)}</a>`).join('')}<a href="mailto:${esc(EM)}">${esc(EM)}</a></div>`:'';
-return `<footer${fStyle}><div class=wrap><div><img src="${esc(fLogo)}" alt="Shree Devi Jewellers"><p>${esc(FOOTER_CFG.tagline)}</p>${socLinks.length?`<div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap">${socLinks.map(x=>`<a href="${esc(x[1])}" target=_blank rel=noopener style="color:var(--gold2)">${esc(x[0])}</a>`).join('')}</div>`:''}</div><div><h4>Shop</h4>${S.cats.map(c=>`<a href="#/shop/${encodeURIComponent(c.n)}">${esc(c.n)}</a>`).join('')}</div><div><h4>Company</h4><a href="#/about">About Us</a><a href="#/contact">Contact</a><a href="#/shop/">All Products</a>${(S.pages||[]).slice(0,4).map(pg=>`<a href="#/page/${encodeURIComponent(pg.slug)}">${esc(pg.title)}</a>`).join('')}</div>${contactCol}${extraSecs}</div><div class=cp>${esc(FOOTER_CFG.copyright)}</div></footer>`}
-const card=(p,inn)=>{const out=(p.stock_qty!==undefined&&p.stock_qty<=0);const fb=prodFallback(p);const img0=(p.imgs&&p.imgs[0])||fb;const img1=(p.imgs&&p.imgs[1])||'';return `<div class="pc rev${inn?' in':''}"><a href="#/p/${p.id}"><div class=ph>${out?'<span class=tag>Out of Stock</span>':(p.feat?'<span class=tag>Bestseller</span>':'')}<img src="${esc(img0)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>${img1?`<img src="${esc(img1)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>`:''}</div></a><button class="heart${wish.includes(p.id)?' on':''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp>+p.price&&+p.price>0?` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>`:''}</div><div class=cb><button class=btn type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button><button class="btn d" type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>`};
+return `<footer data-cms-sec=footer_main${fStyle}><div class=wrap><div><img data-cms-img=footer_logo src="${esc(fLogo)}" alt="${esc(fLogoCm.alt)}"><p>${cmsTxt('footer_tagline',esc(FOOTER_CFG.tagline))}</p>${socLinks.length?`<div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap">${socLinks.map(x=>`<a href="${esc(x[1])}" target=_blank rel=noopener style="color:var(--gold2)">${esc(x[0])}</a>`).join('')}</div>`:''}</div><div><h4>Shop</h4>${S.cats.map(c=>`<a href="#/shop/${encodeURIComponent(c.n)}">${esc(c.n)}</a>`).join('')}</div><div><h4>Company</h4><a href="#/about">About Us</a><a href="#/contact">Contact</a><a href="#/shop/">All Products</a>${(S.pages||[]).slice(0,4).map(pg=>`<a href="#/page/${encodeURIComponent(pg.slug)}">${esc(pg.title)}</a>`).join('')}</div>${contactCol}${extraSecs}</div><div class=cp>${cmsTxt('footer_copyright',esc(FOOTER_CFG.copyright))}</div></footer>`}
+const card=(p,inn)=>{const out=(p.stock_qty!==undefined&&p.stock_qty<=0);const fb=prodFallback(p);const img0Ov=cmsImg('product_feat_'+(p.db_id||p.id),(p.imgs&&p.imgs[0])||fb,p.name);const img0=img0Ov.src||fb;const img1=(p.imgs&&p.imgs[1])||'';return `<div class="pc rev${inn?' in':''}"><a href="#/p/${p.id}"><div class=ph>${out?'<span class=tag>Out of Stock</span>':(p.feat?'<span class=tag>Bestseller</span>':'')}<img data-cms-img="product_feat_${esc(p.db_id||p.id)}" src="${esc(img0)}" alt="${esc(img0Ov.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>${img1?`<img src="${esc(img1)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>`:''}</div></a><button class="heart${wish.includes(p.id)?' on':''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp>+p.price&&+p.price>0?` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>`:''}</div><div class=cb><button class=btn type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button><button class="btn d" type=button ${out?'disabled style="opacity:.5;cursor:not-allowed"':''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>`};
 function paintBadges(){[['#wcnt',wish.length],['#bcnt',cart.length]].forEach(([q,n])=>{const b=$(q);if(!b)return;const ch=b.textContent!=String(n);b.textContent=n;b.hidden=!n;if(ch&&n){b.classList.remove('bump');void b.offsetWidth;b.classList.add('bump')}})}
 function tw(id){const on=!wish.includes(id);wish=on?[...wish,id]:wish.filter(x=>x!=id);sv();
 const hs=document.querySelectorAll('.heart[data-id="'+id+'"]');
@@ -1246,34 +1499,48 @@ function ac(id){const p=S.products.find(x=>x.id==id);if(p&&p.stock_qty!==undefin
 function bn(id){const p=S.products.find(x=>x.id==id);if(p&&p.stock_qty!==undefined&&p.stock_qty<=0)return toast('Sorry, this piece is currently out of stock');const curQty=cart.filter(x=>x==id).length;if(!p||p.stock_qty===undefined||curQty<p.stock_qty){cart.push(id);sv();paintBadges()}openCart()}
 function cartDelta(id,delta){if(delta>0){ac(id);openCart();return}const idx=cart.lastIndexOf(id);if(idx>=0){cart.splice(idx,1);sv();paintBadges();openCart()}}
 function openCart(){const rows=cartSummary();const t=rows.reduce((a,r)=>a+r.unit*r.qty,0);const msg=encodeURIComponent('Hello Shree Devi Jewellers, I would like to enquire about: '+rows.map(r=>`${r.p.name} (x${r.qty})`).join(', '));clearTimeout(toast.t);$('#toast').innerHTML=`<div class=drw-bg onclick="closePop()"><div class=drw role=dialog aria-modal=true aria-label="Your Bag" onclick="event.stopPropagation()"><button class=xbtn type=button aria-label="Close" onclick="closePop()">${XI}</button><h2>Your Bag</h2>${rows.length?rows.map(r=>`<div class=drw-row style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div>${esc(r.p.name)}</div><div style="display:flex;align-items:center;gap:8px;margin-top:4px"><button type=button class="btn sm" style="min-height:26px;padding:0 10px" onclick="cartDelta('${esc(r.p.id)}',-1)">−</button><span>${r.qty}</span><button type=button class="btn sm" style="min-height:26px;padding:0 10px" onclick="cartDelta('${esc(r.p.id)}',1)">+</button></div></div><b>${r.unit?inr(r.unit*r.qty):'Enquire'}</b></div>`).join('')+`<p class=drw-tot><b>Estimated Total ${inr(t)}</b></p><div class=drw-act style="flex-wrap:wrap"><button type=button class="btn d" onclick="closePop();location.hash='#/checkout'">Proceed to Checkout</button><a class="btn" target=_blank href="https://wa.me/${WA_NUM}?text=${msg}">WhatsApp Enquiry</a><button class="btn sm" onclick="cart=[];sv();paintBadges();route();closePop()">Clear</button></div>`:'<p>Your bag is empty.</p>'}</div></div>`}
-const ctaHTML=()=>{const ctaPh=getHeaderPhones()[0]||getActivePhones()[0];return `<section class=cta><i class=tp></i><div class=wrap><div class="cta-box rev"><i class=cta-orn></i><p class=quote>Discover the joy of owning jewellery that tells your story at <span class=nw>Shree Devi Jewellers</span> – <em>Where every piece is a masterpiece.</em></p><div class=bt><a class=btn href="#/contact"><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg>Visit Our Store</a><a class="btn o" target=_blank rel=noopener href="https://wa.me/${WA_NUM}"><svg class=fl viewBox="0 0 24 24" aria-hidden=true><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.3-.15-1.263-.465-2.403-1.485-.888-.795-1.484-1.77-1.66-2.07-.174-.3-.019-.465.13-.615.136-.135.301-.345.451-.523.146-.181.194-.301.297-.496.1-.21.049-.375-.025-.524-.075-.15-.672-1.62-.922-2.206-.24-.584-.487-.51-.672-.51-.172-.015-.371-.015-.571-.015-.2 0-.523.074-.797.359-.273.3-1.045 1.02-1.045 2.475s1.07 2.865 1.219 3.075c.149.18 2.095 3.195 5.076 4.483.709.3 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>Chat on WhatsApp</a>${ctaPh?`<a class="btn o" href="tel:${esc(ctaPh.dial)}"><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>Call ${esc(ctaPh.display)}</a>`:''}</div></div></div></section>`};
+const ctaHTML=()=>{const ctaPh=getHeaderPhones()[0]||getActivePhones()[0];const bVisit=getBtnCfg('cta_visit_store','#/contact');const bWa=getBtnCfg('cta_whatsapp','https://wa.me/'+WA_NUM);return `<section class=cta data-cms-sec=home_cta><i class=tp></i><div class=wrap><div class="cta-box rev"><i class=cta-orn></i><p class=quote>${cmsTxt('home_cta_quote','Discover the joy of owning jewellery that tells your story at <span class=nw>Shree Devi Jewellers</span> – <em>Where every piece is a masterpiece.</em>')}</p><div class=bt>${bVisit.enabled?`<a class=btn ${bVisit.attrs}><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg>Visit Our Store</a>`:''}${bWa.enabled?`<a class="btn o" ${bWa.attrs}><svg class=fl viewBox="0 0 24 24" aria-hidden=true><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.3-.15-1.263-.465-2.403-1.485-.888-.795-1.484-1.77-1.66-2.07-.174-.3-.019-.465.13-.615.136-.135.301-.345.451-.523.146-.181.194-.301.297-.496.1-.21.049-.375-.025-.524-.075-.15-.672-1.62-.922-2.206-.24-.584-.487-.51-.672-.51-.172-.015-.371-.015-.571-.015-.2 0-.523.074-.797.359-.273.3-1.045 1.02-1.045 2.475s1.07 2.865 1.219 3.075c.149.18 2.095 3.195 5.076 4.483.709.3 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>Chat on WhatsApp</a>`:''}${ctaPh?`<a class="btn o" href="tel:${esc(ctaPh.dial)}"><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>Call ${esc(ctaPh.display)}</a>`:''}</div></div></div></section>`};
 /* keep single-line text on one line: shrink the font only as far as needed */
 function fit(){const r=document.createRange(),tw=el=>{r.selectNodeContents(el);return r.getBoundingClientRect().width};document.querySelectorAll('[data-fit]').forEach(el=>{el.style.fontSize='';const min=+el.dataset.fit||10;let z=parseFloat(getComputedStyle(el).fontSize);while(tw(el)>el.clientWidth-1&&z>min){z-=.5;el.style.fontSize=z+'px'}})}
 addEventListener('resize',()=>{clearTimeout(fit.t);fit.t=setTimeout(fit,150)});
-function aboutVideo(){const v=$('.abv');if(!v)return;v.muted=true;if(matchMedia('(prefers-reduced-motion:reduce)').matches){v.pause();v.removeAttribute('autoplay');return}v.play().catch(()=>{})}
+function aboutVideo(){const v=$('.abv');if(!v||typeof v.play!=='function')return;v.muted=true;if(matchMedia('(prefers-reduced-motion:reduce)').matches){v.pause();v.removeAttribute('autoplay');return}v.play().catch(()=>{})}
 /* pages */
 function home(){
 const sec=APPEARANCE_CFG.sections||{};
 const on=k=>sec[k]!==false;
 const f=S.products.filter(p=>p.feat).slice(0,4);
-const defCards=[['images/about-since2003.jpg','Since 2003','Timeless craftsmanship'],['images/about-statement.jpg','Statement Necklaces','Handcrafted in gold'],[I(25),'Custom Designs','Made for your story']];
+const defCards=[['images/about-since2003.jpg',cmsTxt('home_story_card_1_title','Since 2003'),cmsTxt('home_story_card_1_sub','Timeless craftsmanship')],['images/about-statement.jpg',cmsTxt('home_story_card_2_title','Statement Necklaces'),cmsTxt('home_story_card_2_sub','Handcrafted in gold')],[I(25),cmsTxt('home_story_card_3_title','Custom Designs'),cmsTxt('home_story_card_3_sub','Made for your story')]];
 const galImgs=Array.isArray(APPEARANCE_CFG.homepage_gallery)&&APPEARANCE_CFG.homepage_gallery.length?APPEARANCE_CFG.homepage_gallery:null;
-const storyCards=galImgs?galImgs.map((u,idx)=>[typeof u==='string'?u:(u.image||defCards[idx%3][0]),(defCards[idx]&&defCards[idx][1])||`Showcase ${idx+1}`,(defCards[idx]&&defCards[idx][2])||'Shree Devi Craftsmanship']):defCards;
-return (on('hero')?`<section class=hero style="padding:0"><div id=hs>${S.banners.map((b,i)=>`<div class="sl${i?'':' on'} m1"><img class="bg dsk" src="${esc(b.i)}" alt=""><img class="bg mob" src="${esc(b.m||('images/hero-mobile'+(i?i+1:'')+'.jpg'))}" alt=""><div class=tx><span class=eyebrow>${esc(b.t)}</span><h1>${esc(b.h)}</h1><p>${esc(b.s)}</p><div class=bt><a class=btn href="${esc(b.l||'#/shop/')}">${esc(b.b)}</a></div></div></div>`).join('')}</div><i class=sk style="left:6%;top:22%"></i><i class=sk style="left:44%;top:64%;animation-delay:1.3s"></i><i class=sk style="left:30%;top:14%;animation-delay:2.1s"></i><div class=cnt><b id=cn>01</b><span></span>0${S.banners.length}</div><div class=dots>${S.banners.map((_,i)=>`<i class="${i?'':'on'}" data-i=${i}></i>`).join('')}</div></section>`:'')
+const storyCards=galImgs?galImgs.map((u,idx)=>[typeof u==='string'?u:(u.image||defCards[idx%3][0]),cmsTxt('home_story_card_'+(idx+1)+'_title',(defCards[idx]&&defCards[idx][1])||`Showcase ${idx+1}`),cmsTxt('home_story_card_'+(idx+1)+'_sub',(defCards[idx]&&defCards[idx][2])||'Shree Devi Craftsmanship')]):defCards;
+const spBig=cmsImg('home_split_big',I(6),'Shree Devi Jewellers Showroom');
+const spGold=cmsImg('home_split_gold_tile',I(13),'916 Gold');
+const spSil=cmsImg('home_split_silver_tile','images/coll-silver.jpg','92.5 Silver');
+const vidPoster=cmsImg('home_video_poster','images/poster.jpg','Moments in Gold');
+const cmsVd=(window.__SDJ_CMS&&window.__SDJ_CMS.videos&&Array.isArray(window.__SDJ_CMS.videos.homepage_items))?window.__SDJ_CMS.videos.homepage_items:null;
+const vidItems=cmsVd?cmsVd:(S.videos||[]).map((v,i)=>({title:v.t,url:v.src,poster:vidPoster.src,coming_soon:i>0,autoplay:true,muted:true,loop:true,controls:false}));
+const getYtId=u=>{const m=String(u||'').trim().match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);return m?m[1]:''};
+const renderHomeVidCard=v=>{
+  const pUrl=v.poster||vidPoster.src;
+  if(v.coming_soon||!v.url){return `<div class="vc vsoon rev"><img data-cms-img=home_video_poster src="${esc(pUrl)}" alt="${esc(vidPoster.alt)}"><div class=soon><span>Coming Soon</span></div><div class=cap>${esc(v.title||'')}</div></div>`;}
+  const yt=getYtId(v.url);
+  if(yt){return `<div class="vc rev"><iframe src="https://www.youtube.com/embed/${esc(yt)}?rel=0&amp;modestbranding=1${v.autoplay!==false?'&amp;autoplay=1':''}${v.muted!==false?'&amp;mute=1':''}${v.loop!==false?`&amp;loop=1&amp;playlist=${esc(yt)}`:''}&amp;controls=${v.controls?1:0}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="${esc(v.title||'Jewellery Video')}" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe><div class=cap>${esc(v.title||'')}</div></div>`;}
+  return `<div class="vc rev"><video src="${esc(v.url)}" poster="${esc(pUrl)}" ${v.autoplay!==false?'autoplay ':''}${v.muted!==false?'muted ':''}${v.loop!==false?'loop ':''}${v.controls?'controls ':''}playsinline preload=metadata></video>${v.controls?'':`<i class=pl></i><button class=snd onclick="sd(this)">🔇</button>`}<div class=cap>${esc(v.title||'')}</div></div>`;
+};
+return (on('hero')?`<section class=hero data-cms-sec=home_hero style="padding:0"><div id=hs>${S.banners.map((b,i)=>{const hc=getBtnCfg('home_hero_'+(i+1),b.l||'#/shop/');const hCm=cmsImg('home_hero_'+(i+1),b.i,b.h||b.t||'');const mobSrc=hCm.mob||b.m||('images/hero-mobile'+(i?i+1:'')+'.jpg');return `<div class="sl${i?'':' on'} m1"><img class="bg dsk" data-cms-img="home_hero_${i+1}" src="${esc(hCm.desk||hCm.src)}" alt="${esc(hCm.alt)}"><img class="bg mob" src="${esc(mobSrc)}" alt="${esc(hCm.alt)}"><div class=tx><span class=eyebrow>${esc(b.t)}</span><h1>${esc(b.h)}</h1><p>${esc(b.s)}</p>${hc.enabled?`<div class=bt><a class=btn ${hc.attrs}>${esc(b.b)}</a></div>`:''}</div></div>`;}).join('')}</div><i class=sk style="left:6%;top:22%"></i><i class=sk style="left:44%;top:64%;animation-delay:1.3s"></i><i class=sk style="left:30%;top:14%;animation-delay:2.1s"></i><div class=cnt><b id=cn>01</b><span></span>0${S.banners.length}</div><div class=dots>${S.banners.map((_,i)=>`<i class="${i?'':'on'}" data-i=${i}></i>`).join('')}</div></section>`:'')
 +(on('trust')?trustHTML():'')
-+(on('categories')?`<section><div class=wrap><div class=head><span class=eyebrow>Shop by Category</span><h2>Explore Our Collections</h2></div><div class="grid cats">${S.cats.map(c=>`<a class="cat rev" href="#/shop/${encodeURIComponent(c.n)}"><img src="${esc(c.img)}" alt="${esc(c.n)}"><div><h3 data-fit=10>${esc(c.n)}</h3><span data-fit=9>${esc(c.d)}</span></div></a>`).join('')}</div></div></section>`:'')
-+(Array.isArray(S.curated_collections)&&S.curated_collections.length?`<section class=cr><div class=wrap><div class=head><span class=eyebrow>Curated Jewellery</span><h2>Signature Collections</h2></div><div class="grid cats">${S.curated_collections.slice(0,4).map(c=>`<a class="cat rev" href="#/collection/${encodeURIComponent(c.slug)}"><img src="${esc(c.cover_image)}" alt="${esc(c.name)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>`).join('')}</div><p style="text-align:center;margin-top:26px"><a class="btn o2" href="#/collections">Browse All Collections</a></p></div></section>`:'')
-+(on('bestsellers')?`<section class=peach><div class=wrap><div class=head><span class=eyebrow>Our Bestsellers</span><h2>Most Loved Jewellery</h2></div><div class=grid>${f.map(p=>card(p)).join('')}</div><p style="text-align:center;margin-top:30px"><a class="btn d" href="#/shop/">View All Jewellery</a></p></div></section>`:'')
-+(on('about_dark')&&on('heritage')?`<section class="dark mc"><div class="wrap mc1"><div class="l rev"><span class=eyebrow>About Shree Devi Jewellers</span><h2>Celebrate Life’s<br>Precious Moments</h2><p>${esc(S.about.split('\n\n')[0])}</p><a class=lk href="#/about">Our Story <b>→</b></a></div><div class=mcs>${storyCards.map(c=>`<a class="mci rev" href="#/shop/"><img src="${esc(c[0])}" alt="${esc(c[1])}"><span><b>${esc(c[1])}</b><small>${esc(c[2])}</small></span></a>`).join('')}</div></div></section>`:'')
-+(on('story_split')&&on('split_feature')?`<section class=cr><div class="wrap mc2"><a class="big rev" href="#/contact"><img src="${I(6)}" alt="Shree Devi Jewellers Showroom"><div><span class=eyebrow>Since 2003</span><h3>Fresh Styles,<br>Same Timeless Beauty</h3></div></a><div class="mid rev"><span class=eyebrow>Unmatched Experience</span><h2>Where Every Piece Is a Masterpiece</h2><p>${esc(S.about.split('\n\n')[1]||'')}</p><a class="btn d" href="#/contact">Visit Our Store</a></div><div class=sd><a class="rev" href="#/shop/${encodeURIComponent((S.cats[0]&&S.cats[0].n)||'')}"><img src="${I(13)}" alt="916 Gold"><span>916 Gold</span></a><a class="rev" href="#/shop/${encodeURIComponent((S.cats[1]&&S.cats[1].n)||'')}"><img src="images/coll-silver.jpg" alt="92.5 Silver"><span>92.5 Silver</span></a></div></div></section>`:'')
-+(on('showcase')&&on('collections')?`<section class=fc><div class=wrap><div class=head><span class=eyebrow>What We Offer</span><h2>Gold, Silver &amp; Mugappu Chain</h2></div><div class=fcg>${(S.promo_banners&&S.promo_banners.length?S.promo_banners:[{badge:'916',title:'916 Gold Jewellery',description:'Discover the timeless allure of gold with our exquisite collection. From traditional designs that reflect cultural heritage to modern creations that add a touch of sophistication, our gold jewellery is crafted with unmatched expertise.',image:'images/coll-gold.jpg',button_text:'Explore Gold',link:'#/shop/'+encodeURIComponent((S.cats[0]&&S.cats[0].n)||'')},{badge:'92.5',title:'92.5 Sterling Silver',description:'Our silver collection showcases the perfect blend of elegance and affordability. Featuring intricate designs, from minimalist chic to ornate craftsmanship, our silver jewellery is ideal for daily wear or as thoughtful gifts.',image:'images/coll-silver.jpg',button_text:'Explore Silver',link:'#/shop/'+encodeURIComponent((S.cats[1]&&S.cats[1].n)||'')},{badge:'✦',title:'Mugappu Chain',description:'Discover the grace of traditional mugappu chains. Polished gold links with filigree beads and a graceful centre motif, crafted for weddings, festivals and everyday elegance.',image:'images/coll-mugappu.jpg',button_text:'Explore Mugappu',link:'#/shop/'+encodeURIComponent((S.cats[2]&&S.cats[2].n)||'')}]).map((pm,idx)=>`<a class="${idx===0?'fb':'fs'} rev" href="${esc(pm.link||'#/shop/')}"><img src="${esc(pm.image)}" alt="${esc(pm.title)}"><div><i class=bd>${esc(pm.badge||'✦')}</i><h3>${esc(pm.title)}</h3><p>${esc(pm.description)}</p><span class=btn>${esc(pm.button_text||'Explore')}</span></div></a>`).join('')}</div></div></section>`:'')
-+(on('videos')?`<section class=vid><div class=wrap><div class=head><span class=eyebrow>Watch &amp; Wonder</span><h2>Moments in Gold</h2></div><div class=vg>${S.videos.map((v,i)=>i?`<div class="vc vsoon rev"><img src="images/poster.jpg" alt=""><div class=soon><span>Coming Soon</span></div><div class=cap>${esc(v.t)}</div></div>`:`<div class="vc rev"><video src="${esc(v.src)}" poster="images/poster.jpg" muted loop playsinline preload=metadata></video><i class=pl></i><button class=snd onclick="sd(this)">🔇</button><div class=cap>${esc(v.t)}</div></div>`).join('')}</div></div></section>`:'')
++(on('categories')?`<section data-cms-sec=home_categories><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_categories_eyebrow','Shop by Category')}</span><h2>${cmsTxt('home_categories_heading','Explore Our Collections')}</h2></div><div class="grid cats">${S.cats.map(c=>{const cCm=cmsImg('category_'+c.id,c.img,c.n);return `<a class="cat rev" href="#/shop/${encodeURIComponent(c.n)}"><img data-cms-img="category_${c.id}" src="${esc(cCm.src)}" alt="${esc(cCm.alt)}"><div><h3 data-fit=10>${esc(c.n)}</h3><span data-fit=9>${esc(c.d)}</span></div></a>`}).join('')}</div></div></section>`:'')
++(Array.isArray(S.curated_collections)&&S.curated_collections.length?`<section class=cr data-cms-sec=home_curated><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_curated_eyebrow','Curated Jewellery')}</span><h2>${cmsTxt('home_curated_heading','Signature Collections')}</h2></div><div class="grid cats">${S.curated_collections.slice(0,4).map(c=>{const clCm=cmsImg('collection_cover_'+c.id,c.cover_image,c.name);return `<a class="cat rev" href="#/collection/${encodeURIComponent(c.slug)}"><img data-cms-img="collection_cover_${c.id}" src="${esc(clCm.src)}" alt="${esc(clCm.alt)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>`}).join('')}</div>${(()=>{const bc=getBtnCfg('home_collections_all','#/collections');return bc.enabled?`<p style="text-align:center;margin-top:26px"><a class="btn o2" ${bc.attrs}>Browse All Collections</a></p>`:''})()}</div></section>`:'')
++(on('bestsellers')?`<section class=peach data-cms-sec=home_bestsellers><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_bestsellers_eyebrow','Our Bestsellers')}</span><h2>${cmsTxt('home_bestsellers_heading','Most Loved Jewellery')}</h2></div><div class=grid>${f.map(p=>card(p)).join('')}</div>${(()=>{const ba=getBtnCfg('home_bestsellers_all','#/shop/');return ba.enabled?`<p style="text-align:center;margin-top:30px"><a class="btn d" ${ba.attrs}>View All Jewellery</a></p>`:''})()}</div></section>`:'')
++(on('about_dark')&&on('heritage')?`<section class="dark mc" data-cms-sec=home_about_dark><div class="wrap mc1"><div class="l rev"><span class=eyebrow>${cmsTxt('home_about_eyebrow','About Shree Devi Jewellers')}</span><h2>${cmsTxt('home_about_heading','Celebrate Life’s<br>Precious Moments')}</h2><p>${cmsTxt('home_about_p1',esc(S.about.split('\n\n')[0]))}</p>${(()=>{const bs=getBtnCfg('home_about_story','#/about');return bs.enabled?`<a class=lk ${bs.attrs}>Our Story <b>→</b></a>`:''})()}</div><div class=mcs>${storyCards.map((c,idx)=>{const scCm=cmsImg('home_story_card_'+(idx+1),c[0],c[1]);return scCm.hidden?'':`<a class="mci rev" href="#/shop/"><img data-cms-img="home_story_card_${idx+1}" src="${esc(scCm.src)}" alt="${esc(scCm.alt)}"><span><b>${esc(c[1])}</b><small>${esc(c[2])}</small></span></a>`}).join('')}</div></div></section>`:'')
++(on('story_split')&&on('split_feature')?`<section class=cr data-cms-sec=home_story_split><div class="wrap mc2"><a class="big rev" href="#/contact">${spBig.hidden?'':`<img data-cms-img=home_split_big src="${esc(spBig.src)}" alt="${esc(spBig.alt)}">`}<div><span class=eyebrow>${cmsTxt('home_story_eyebrow','Since 2003')}</span><h3>${cmsTxt('home_story_heading','Fresh Styles,<br>Same Timeless Beauty')}</h3></div></a><div class="mid rev"><span class=eyebrow>${cmsTxt('home_story_sub_eyebrow','Unmatched Experience')}</span><h2>${cmsTxt('home_story_sub_heading','Where Every Piece Is a Masterpiece')}</h2><p>${cmsTxt('home_story_p2',esc(S.about.split('\n\n')[1]||''))}</p>${(()=>{const bv=getBtnCfg('home_visit_store','#/contact');return bv.enabled?`<a class="btn d" ${bv.attrs}>Visit Our Store</a>`:''})()}</div><div class=sd>${(()=>{const gT=getBtnCfg('home_gold_tile','#/shop/'+encodeURIComponent((S.cats[0]&&S.cats[0].n)||''));const sT=getBtnCfg('home_silver_tile','#/shop/'+encodeURIComponent((S.cats[1]&&S.cats[1].n)||''));return `${gT.enabled?`<a class="rev" ${gT.attrs}>${spGold.hidden?'':`<img data-cms-img=home_split_gold_tile src="${esc(spGold.src)}" alt="${esc(spGold.alt)}">`}<span>${cmsTxt('home_gold_tile_label','916 Gold')}</span></a>`:''}${sT.enabled?`<a class="rev" ${sT.attrs}>${spSil.hidden?'':`<img data-cms-img=home_split_silver_tile src="${esc(spSil.src)}" alt="${esc(spSil.alt)}">`}<span>${cmsTxt('home_silver_tile_label','92.5 Silver')}</span></a>`:''}`;})()}</div></div></section>`:'')
++(on('showcase')&&on('collections')?`<section class=fc data-cms-sec=home_showcase><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_showcase_eyebrow','What We Offer')}</span><h2>${cmsTxt('home_showcase_heading','Gold, Silver &amp; Mugappu Chain')}</h2></div><div class=fcg>${(S.promo_banners&&S.promo_banners.length?S.promo_banners:[{badge:'916',title:'916 Gold Jewellery',description:'Discover the timeless allure of gold with our exquisite collection. From traditional designs that reflect cultural heritage to modern creations that add a touch of sophistication, our gold jewellery is crafted with unmatched expertise.',image:'images/coll-gold.jpg',button_text:'Explore Gold',link:'#/shop/'+encodeURIComponent((S.cats[0]&&S.cats[0].n)||'')},{badge:'92.5',title:'92.5 Sterling Silver',description:'Our silver collection showcases the perfect blend of elegance and affordability. Featuring intricate designs, from minimalist chic to ornate craftsmanship, our silver jewellery is ideal for daily wear or as thoughtful gifts.',image:'images/coll-silver.jpg',button_text:'Explore Silver',link:'#/shop/'+encodeURIComponent((S.cats[1]&&S.cats[1].n)||'')},{badge:'✦',title:'Mugappu Chain',description:'Discover the grace of traditional mugappu chains. Polished gold links with filigree beads and a graceful centre motif, crafted for weddings, festivals and everyday elegance.',image:'images/coll-mugappu.jpg',button_text:'Explore Mugappu',link:'#/shop/'+encodeURIComponent((S.cats[2]&&S.cats[2].n)||'')}]).map((pm,idx)=>{const sc=getBtnCfg('home_showcase_'+(idx+1),pm.link||'#/shop/');const pmCm=cmsImg('home_promo_'+(idx+1),pm.image,pm.title);return sc.enabled?`<a class="${idx===0?'fb':'fs'} rev" ${sc.attrs}><img data-cms-img="home_promo_${idx+1}" src="${esc(pmCm.src)}" alt="${esc(pmCm.alt)}"><div><i class=bd>${esc(pm.badge||'✦')}</i><h3>${esc(pm.title)}</h3><p>${esc(pm.description)}</p><span class=btn>${esc(pm.button_text||'Explore')}</span></div></a>`:`<div class="${idx===0?'fb':'fs'} rev"><img data-cms-img="home_promo_${idx+1}" src="${esc(pmCm.src)}" alt="${esc(pmCm.alt)}"><div><i class=bd>${esc(pm.badge||'✦')}</i><h3>${esc(pm.title)}</h3><p>${esc(pm.description)}</p></div></div>`;}).join('')}</div></div></section>`:'')
++(on('videos')?`<section class=vid data-cms-sec=home_videos><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_videos_eyebrow','Watch &amp; Wonder')}</span><h2>${cmsTxt('home_videos_heading','Moments in Gold')}</h2></div><div class=vg>${vidItems.map(renderHomeVidCard).join('')}</div></div></section>`:'')
 +(on('cta')?ctaHTML():'')}
 function sd(b){const v=b.parentNode.querySelector('video');v.muted=!v.muted;b.textContent=v.muted?'🔇':'🔊'}
 function shop(a){a=decodeURIComponent(a||'');let l=S.products.slice(),title='All Jewellery';
 if(a.startsWith('c:')){const [cn,cc]=a.slice(2).split('|');title=cn;l=l.filter(p=>p.coll==cn&&(!cc||p.cat==cc))}else if(a.startsWith('q:')){const q=a.slice(2).toLowerCase();title='Search: '+a.slice(2);l=l.filter(p=>(p.name+p.coll+p.cat+p.desc+(p.sku||'')).toLowerCase().includes(q))}else if(a=='w:'){title='Wishlist';l=l.filter(p=>wish.includes(p.id))}else if(a.startsWith('p:')){const [lo,hi]=a.slice(2).split('-').map(Number),k=n=>n>=100000?(n/100000)+'L':(n/1000)+'K';title=!lo?'Gifts Under ₹'+k(hi):!hi?'Gifts ₹'+k(lo)+' & Above':'Gifts ₹'+k(lo)+' – ₹'+k(hi);l=l.filter(p=>+p.price>=lo&&(!hi||+p.price<hi))}else if(a){title=a;l=l.filter(p=>p.cat==a)}
 shopL=l;shopS='relevant';
-return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>${esc(title)}</h1></div><section><div class=wrap><div class=tools><div class=chips>${chipsHTML(a)}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>Sort by</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o=>`<li role=option data-k=${o[0]} class="${o[0]==shopS?'on':''}" aria-selected="${o[0]==shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${l.map(p=>card(p)).join('')||'<p>No products found.</p>'}</div></div></section>`}
+return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>${esc(title)}</h1></div><section data-cms-sec=shop_grid><div class=wrap><div class=tools><div class=chips>${chipsHTML(a)}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>Sort by</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o=>`<li role=option data-k=${o[0]} class="${o[0]==shopS?'on':''}" aria-selected="${o[0]==shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${l.map(p=>card(p)).join('')||'<p>No products found.</p>'}</div></div></section>`}
 const idn=p=>+String(p.id).replace(/\D/g,'')||0;
 /* value used for price sorting: respects auto-rate and manual prices */
 const pv=p=>liveProdPrice(p);
@@ -1313,21 +1580,35 @@ function renderPriceBreakup(p,cp){
 function pinfo(p){const bl=isBlank(p);const k=kind(p),m=p.meta||{},row=(a,b)=>`<tr><td>${a}</td><td>${esc(b)}</td></tr>`;let eb=esc(p.cat),chips='',spec='',extra='',acts='';
 const cp=computeProdPricing(p,selVarName);const dispPr=cp.unit_price;const vs=Array.isArray(p.variants)?p.variants:[];
 const out=p.stock_qty!==undefined&&p.stock_qty<=0;
-const wa=`<a class="btn d" target=_blank href="https://wa.me/${WA_NUM}?text=${encodeURIComponent('Hello, I am interested in '+(p.name||p.sku||p.cat))}">Enquire on WhatsApp</a>`;
+const pWaDef='https://wa.me/'+WA_NUM+'?text='+encodeURIComponent('Hello, I am interested in '+(p.name||p.sku||p.cat));
+const pWaCfg=getBtnCfg('product_whatsapp',pWaDef,'Product Page','Enquire on WhatsApp');
+const wa=pWaCfg.enabled?`<a class="btn d" ${pWaCfg.target==='_self'?'':`target=_blank rel=noopener`} href="${esc(pWaCfg.url)}">Enquire on WhatsApp</a>`:'';
 const wg=p.wt&&!bl?p.wt+' g':'',ds=p.desc||(bl?'Product description':'');
-if(k=='silver'){eb='Zilara Silver';chips=['92.5 Sterling Silver','Zilara Authorized Dealer','Daily Wear & Gifting'];spec=row('Category',p.cat)+row('Purity',p.purity||'92.5 Sterling Silver')+row('Brand','Zilara')+row('Finish',bl?'':m.finish||'Polished')+row('Details',bl?'':m.stone||'As shown')+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg)+row('Availability',out?'Out of Stock':'In Stock ('+(p.stock_qty??10)+')');
+if(k=='silver'){eb='Zilara Silver';chips=['92.5 Sterling Silver','Zilara Authorized Dealer','Daily Wear & Gifting'];spec=row('Category',p.cat)+row('Purity',p.purity||'92.5 Sterling Silver')+row('Brand','Zilara')+row('Finish',bl?'':m.finish||'Polished')+row('Details',bl?'':m.stone||'As shown')+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg);
 extra=`<div class=pbox><h4>Silver Care</h4><ul><li>Store in a dry, soft pouch away from air and moisture.</li><li>Keep away from perfume, water and harsh chemicals.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div><div class=pbox><h4>Why 92.5 Sterling Silver</h4><p>92.5% pure silver alloyed for strength – lasting beauty at an accessible price, and a lovely gift for any occasion.</p></div>`;
 acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
-else if(k=='mug'){eb='Mugappu Chain';chips=['Polished Gold','Handcrafted','Traditional Elegance'];spec=row('Category',p.cat)+row('Purity',p.purity||'Polished Gold')+row('Style','Mugappu Chain')+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg)+row('Availability',out?'Out of Stock':'In Stock ('+(p.stock_qty??10)+')');
+else if(k=='mug'){eb='Mugappu Chain';chips=['Polished Gold','Handcrafted','Traditional Elegance'];spec=row('Category',p.cat)+row('Purity',p.purity||'Polished Gold')+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg);
 extra=`<div class=pbox><h4>About Mugappu Chain</h4><p>A classic South Indian design – a fine gold chain with a graceful centre motif and filigree beads placed on one side. Visit our store to see the full range and choose your length.</p></div><div class=pbox><h4>Care Guide</h4><ul><li>Store in a soft pouch, away from other jewellery.</li><li>Remove before bathing, swimming or heavy work.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div>`;
 acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
-else{eb='916 Gold Jewellery';chips=['916 (22K) Hallmarked','Handcrafted','Gifting & Festive'];spec=row('Category',p.cat)+row('Collection',bl?'':p.coll||p.cat)+row('Purity',p.purity)+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg)+row('Availability',out?'Out of Stock':'In Stock ('+(p.stock_qty??10)+')');extra=`<div class=pbox><h4>Why 916 Gold</h4><p>916 (22K) gold is 91.6% pure – rich in colour, BIS hallmarked for assured purity, and a trusted store of value that is treasured across generations.</p></div><div class=pbox><h4>Care Guide</h4><ul><li>Store in a soft pouch, away from other jewellery.</li><li>Remove before bathing, swimming or heavy work.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div>`;acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
+else{eb='916 Gold Jewellery';chips=['916 (22K) Hallmarked','Handcrafted','Gifting & Festive'];spec=row('Category',p.cat)+row('Collection',bl?'':p.coll||p.cat)+row('Purity',p.purity)+(p.sku?row('SKU',p.sku):'')+row('Approx. Weight',wg);extra=`<div class=pbox><h4>Why 916 Gold</h4><p>916 (22K) gold is 91.6% pure – rich in colour, BIS hallmarked for assured purity, and a trusted store of value that is treasured across generations.</p></div><div class=pbox><h4>Care Guide</h4><ul><li>Store in a soft pouch, away from other jewellery.</li><li>Remove before bathing, swimming or heavy work.</li><li>Wipe gently with a soft cloth to restore the shine.</li></ul></div>`;acts=`<button class=btn ${out?'disabled':''} onclick="ac('${p.id}')">${out?'Out of Stock':'Add to Cart'}</button>${wa}`}
 const varHtml=vs.length?`<div style="margin:10px 0"><div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">Select Variant / Size:</div><div style="display:flex;gap:8px;flex-wrap:wrap">${vs.map(v=>`<button type=button class="btn sm pvar-btn ${(selVarName===v.name)?'d':'o2'}" data-v="${esc(v.name)}" onclick="pickProdVariant('${esc(v.name)}')">${esc(v.name)}</button>`).join('')}</div></div>`:'';
-return `<div class=pi><span class=eyebrow>${eb}</span><h1>${esc(p.name)}</h1><div class=pr>${bl?'':(dispPr>0?inr(dispPr):'Enquire')}${+p.mrp>dispPr&&dispPr>0?` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>`:''}</div>${varHtml}<div id=p-breakup>${renderPriceBreakup(p,cp)}</div>${chips?`<div class=pchips>${chips.map(c=>`<span>${c.replace('&','&amp;')}</span>`).join('')}</div>`:''}${ds?`<p class=pdesc>${esc(ds)}</p>`:''}<table class=spec>${spec}</table><div class=acts>${acts}</div>${p.id=='p12'?extra:''}</div>`}
-let curP;function prod(id){const p=S.products.find(x=>x.id==id);curP=p;if(!p)return '<section><div class=wrap>Product not found.</div></section>';const rel=S.products.filter(x=>x.id!=id&&x.cat==p.cat).slice(0,4);const fb=prodFallback(p);const pImgs=p.imgs&&p.imgs.length?p.imgs:[fb];
-return `<section><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name?' / '+esc(p.name):''}</p><div class="pd ${kind(p)=='silver'?'sv':kind(p)=='mug'?'mg':''}"><div class=gal><div class=th>${pImgs.map((m,i)=>`<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i?'':'on'}" onclick="sw(this)">`).join('')}</div><div class=main id=mn onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat?'<span class=tag>Bestseller</span>':''}<img id=mi src="${esc(pImgs[0])}" onerror="this.onerror=null;this.src='${esc(fb)}'"><div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
+const sealsPlg=getActivePlugin('bis-hallmark-trust-seals');
+const sealsHtml=sealsPlg?`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;font-size:12px">${[sealsPlg.config?.badge_1,sealsPlg.config?.badge_2,sealsPlg.config?.badge_3].filter(Boolean).map(t=>`<span style="padding:5px 10px;border:1px solid #c8963e88;background:#fbf4ea;color:#3b0021;border-radius:4px;font-weight:600">✦ ${esc(t)}</span>`).join('')}</div>`:'';
+return `<div class=pi><span class=eyebrow>${eb}</span><h1>${esc(p.name)}</h1><div class=pr>${bl?'':(dispPr>0?inr(dispPr):'Enquire')}${+p.mrp>dispPr&&dispPr>0?` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>`:''}</div>${varHtml}<div id=p-breakup>${renderPriceBreakup(p,cp)}</div>${sealsHtml}${chips?`<div class=pchips>${chips.map(c=>`<span>${c.replace('&','&amp;')}</span>`).join('')}</div>`:''}${ds?`<p class=pdesc>${esc(ds)}</p>`:''}<table class=spec>${spec}</table><div class=acts>${acts}</div>${p.id=='p12'?extra:''}</div>`}
+let curP;function prod(id){const p=S.products.find(x=>x.id==id);curP=p;if(!p)return '<section><div class=wrap>Product not found.</div></section>';const rel=S.products.filter(x=>x.id!=id&&x.cat==p.cat).slice(0,4);const fb=prodFallback(p);const baseImgs=p.imgs&&p.imgs.length?p.imgs:[fb];const fCm=cmsImg('product_feat_'+(p.db_id||p.id),baseImgs[0],p.name);const pImgs=[fCm.src||baseImgs[0],...baseImgs.slice(1)];
+const rvPlg=getActivePlugin('recently-viewed-jewellery');let rvHtml='';
+if(rvPlg){
+  try{
+    const maxN=Math.min(8,Math.max(1,Number(rvPlg.config?.max_items||4)));
+    let hist=JSON.parse(localStorage.getItem('sdj_rv')||'[]').filter(x=>String(x)!==String(p.id));
+    const rvProds=hist.map(hid=>S.products.find(x=>String(x.id)===String(hid))).filter(Boolean).slice(0,maxN);
+    hist=[p.id,...hist].slice(0,8);localStorage.setItem('sdj_rv',JSON.stringify(hist));
+    if(rvProds.length)rvHtml=`<section><div class=wrap><div class=head><h2>${esc(rvPlg.config?.heading||'Recently Viewed Jewellery')}</h2></div><div class=grid>${rvProds.map(x=>card(x,1)).join('')}</div></div></section>`;
+  }catch(_){}
+}
+return `<section data-cms-sec=product_detail><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name?' / '+esc(p.name):''}</p><div class="pd ${kind(p)=='silver'?'sv':kind(p)=='mug'?'mg':''}"><div class=gal><div class=th>${pImgs.map((m,i)=>`<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i?'':'on'}" onclick="sw(this)">`).join('')}</div><div class=main id=mn onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat?'<span class=tag>Bestseller</span>':''}<img id=mi data-cms-img="product_feat_${esc(p.db_id||p.id)}" src="${esc(pImgs[0])}" alt="${esc(fCm.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'"><div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
 ${pinfo(p)}</div></div></section>
-<section class=peach><div class=wrap><div class=head><h2>You May Also Like</h2></div><div class=grid>${rel.map(p=>card(p)).join('')}</div></div></section>`}
+<section class=peach><div class=wrap><div class=head><h2>You May Also Like</h2></div><div class=grid>${rel.map(p=>card(p)).join('')}</div></div></section>${rvHtml}`}
 const sw=e=>{$('#mi').src=e.src;$('#mn').dataset.i=[...e.parentNode.children].indexOf(e);e.parentNode.querySelectorAll('img').forEach(i=>i.classList.toggle('on',i==e))};
 const lens=(e,m,touch)=>{const r0=m.getBoundingClientRect(),r={left:r0.left+m.clientLeft,top:r0.top+m.clientTop,width:m.clientWidth,height:m.clientHeight},im=$('#mi'),l=$('#ln'),x=Math.min(r.width,Math.max(0,e.clientX-r.left)),y=Math.min(r.height,Math.max(0,e.clientY-r.top)),w=(l.offsetWidth||150)/2,nw=im.naturalWidth||r.width,nh=im.naturalHeight||r.height,k=Math.max(r.width/nw,r.height/nh),dw=nw*k,dh=nh*k,ox=(r.width-dw)/2,oy=(r.height-dh)/2;let z=Math.min(2.4,Math.max(1.8,nw/r.width*1.6));if(touch)z*=1.25;let lx=x-w,ly=y-w;if(touch){lx=Math.min(r.width-2*w,Math.max(0,x-w));ly=y-2*w-28;if(ly<0)ly=y+34;ly=Math.max(0,Math.min(r.height-2*w,ly))}l.style.opacity=1;l.style.left=lx+'px';l.style.top=ly+'px';l.style.backgroundImage=`url("${im.src}")`;l.style.backgroundSize=dw*z+'px '+dh*z+'px';l.style.backgroundPosition=`${w-(x-ox)*z}px ${w-(y-oy)*z}px`};
 const mlens=(e,m)=>{if(Date.now()-(window.zTouch||0)<700)return;lens(e,m)};
@@ -1351,27 +1632,35 @@ function lz(d){L.z=Math.min(4,Math.max(1,L.z+d));if(L.z==1)L.x=L.y=0;lr()}
 function ln_(d){L.i=(L.i+d+curP.imgs.length)%curP.imgs.length;L.z=1;L.x=L.y=0;lr()}
 function lc(){const d=$('#lbx');if(d){d.className='';document.body.style.overflow=''}}
 addEventListener('keydown',e=>{if(!$('#lbx.on'))return;if(e.key=='Escape')lc();if(e.key=='ArrowRight')ln_(1);if(e.key=='ArrowLeft')ln_(-1)});
-const AB=[{s:'Gold',tab:'Gold',t:'916 Gold Jewellery',b:'916',img:'images/about-gold.jpg',pos:'50% 55%',ci:0,h:['916 Purity','BIS Hallmarked','Traditional &amp; Modern'],p:'Discover the timeless allure of gold with our exquisite collection. From traditional designs that reflect cultural heritage to modern creations that add a touch of sophistication, our gold jewellery is crafted with unmatched expertise.'},
-{s:'Silver',tab:'Silver',t:'92.5 Sterling Silver',b:'92.5',img:'images/about-silver.jpg',pos:'50% 50%',ci:1,h:['92.5 Sterling','Zilara Authorized Dealer','Daily Wear &amp; Gifting'],p:'Our silver collection showcases the perfect blend of elegance and affordability. Featuring intricate designs, from minimalist chic to ornate craftsmanship, our silver jewellery is ideal for daily wear or as thoughtful gifts.'},
-{s:'Mugappu',tab:'Mugappu Chain',t:'Mugappu Chain',b:'✦',img:'images/about-mugappu.jpg',pos:'50% 50%',ci:2,h:['Polished Gold','Filigree Beads','Traditional Elegance'],p:'Discover the grace of traditional mugappu chains. Polished gold links with filigree beads and a graceful centre motif, crafted for weddings, festivals and everyday elegance.'},
-{s:'Custom',tab:'Customized Jewellery',t:'Customized Jewellery',b:'✦',img:'images/about-custom.jpg',pos:'50% 60%',ci:3,h:['Bespoke Designs','Heirloom Redesigns','Made Around Your Story'],p:'Bring your dream designs to life with our bespoke services. From one-of-a-kind creations to heirloom redesigns, every piece is made around your story.'}];
-const abLink=a=>'#/shop/'+encodeURIComponent((S.cats[a.ci]||{}).n||'');
-const xpHTML=(a,i)=>`<span class=eyebrow>Our Expertise · 0${i+1}</span><h3>${a.t}</h3><i class=xp-line></i><p>${a.p}</p><div class=xp-tags>${a.h.map(x=>`<span>${x}</span>`).join('')}</div><a class="btn d" href="${abLink(a)}">Explore ${a.s}</a>`;
-function abTab(i,b){const a=AB[i];document.querySelectorAll('.xp-tabs button').forEach(x=>x.classList.toggle('on',x==b));const im=$('#abi'),t=$('#abt');im.classList.add('sw');t.classList.add('sw');setTimeout(()=>{im.src=a.img;im.style.objectPosition=a.pos||'';im.alt=a.t;$('#abb').innerHTML=a.b;$('#abn').textContent='0'+(i+1);t.innerHTML=xpHTML(a,i);im.classList.remove('sw');t.classList.remove('sw')},300)}
+const AB=[{s:'Gold',tab:'Gold',btnKey:'about_gold',slotKey:'about_exp_gold',t:'916 Gold Jewellery',b:'916',img:'images/about-gold.jpg',pos:'50% 55%',ci:0,url:'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/916%20Gold%20Jewellery',h:['916 Purity','BIS Hallmarked','Traditional &amp; Modern'],p:'Discover the timeless allure of gold with our exquisite collection. From traditional designs that reflect cultural heritage to modern creations that add a touch of sophistication, our gold jewellery is crafted with unmatched expertise.'},
+{s:'Silver',tab:'Silver',btnKey:'about_silver',slotKey:'about_exp_silver',t:'92.5 Sterling Silver',b:'92.5',img:'images/about-silver.jpg',pos:'50% 50%',ci:1,url:'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/92.5%20Sterling%20Silver',h:['92.5 Sterling','Zilara Authorized Dealer','Daily Wear &amp; Gifting'],p:'Our silver collection showcases the perfect blend of elegance and affordability. Featuring intricate designs, from minimalist chic to ornate craftsmanship, our silver jewellery is ideal for daily wear or as thoughtful gifts.'},
+{s:'Mugappu',tab:'Mugappu Chain',btnKey:'about_mugappu',slotKey:'about_exp_mugappu',t:'Mugappu Chain',b:'✦',img:'images/about-mugappu.jpg',pos:'50% 50%',ci:2,url:'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/Mugappu%20Chain',h:['Polished Gold','Filigree Beads','Traditional Elegance'],p:'Discover the grace of traditional mugappu chains. Polished gold links with filigree beads and a graceful centre motif, crafted for weddings, festivals and everyday elegance.'},
+{s:'Custom',tab:'Customized Jewellery',btnKey:'about_custom',slotKey:'about_exp_custom',t:'Customized Jewellery',b:'✦',img:'images/about-custom.jpg',pos:'50% 60%',ci:3,url:'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/Customized%20Jewellery',h:['Bespoke Designs','Heirloom Redesigns','Made Around Your Story'],p:'Bring your dream designs to life with our bespoke services. From one-of-a-kind creations to heirloom redesigns, every piece is made around your story.'}];
+const abBtn=a=>getBtnCfg(a.btnKey,a.url,'About Us',a.tab||a.s);
+const abLink=a=>abBtn(a).url;
+const xpHTML=(a,i)=>{const bc=abBtn(a);return `<span class=eyebrow>Our Expertise · 0${i+1}</span><h3>${a.t}</h3><i class=xp-line></i><p>${a.p}</p><div class=xp-tags>${a.h.map(x=>`<span>${x}</span>`).join('')}</div>${bc.enabled?`<a class="btn d" ${bc.attrs}>Explore ${a.s}</a>`:''}`;};
+function abTab(i,b){const a=AB[i];const cm=cmsImg(a.slotKey,a.img,a.t);document.querySelectorAll('.xp-tabs button').forEach(x=>x.classList.toggle('on',x==b));const im=$('#abi'),t=$('#abt');im.classList.add('sw');t.classList.add('sw');setTimeout(()=>{im.dataset.cmsImg=a.slotKey;im.src=cm.src;im.style.objectPosition=a.pos||'';im.alt=cm.alt;$('#abb').innerHTML=a.b;$('#abn').textContent='0'+(i+1);t.innerHTML=xpHTML(a,i);im.classList.remove('sw');t.classList.remove('sw')},300)}
 function initAbout(){const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;io.unobserve(e.target);const el=e.target,end=+el.dataset.count,dec=+el.dataset.dec||0,suf=el.dataset.suf||'',t0=performance.now(),f=n=>{const p=Math.min(1,(n-t0)/1600);el.textContent=(end*(1-Math.pow(1-p,3))).toFixed(dec)+suf;if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}),{threshold:.6});document.querySelectorAll('[data-count]').forEach(e=>io.observe(e))}
 function onScr(){document.querySelectorAll('[data-par]').forEach(e=>{const r=e.parentNode.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)e.style.transform=`translate3d(0,${(-r.top*.08).toFixed(1)}px,0)`});const tl=$('.ab-tl');if(tl){const r=tl.getBoundingClientRect();tl.style.setProperty('--p',Math.min(1,Math.max(0,(innerHeight*.62-r.top)/r.height)).toFixed(3));tl.querySelectorAll('.ab-st').forEach(x=>x.classList.toggle('on',x.getBoundingClientRect().top<innerHeight*.66))}}
 addEventListener('scroll',onScr,{passive:true});
 function about(){const ad=S.about_details||{},ps=(S.about||'').split('\n\n'),yrs=new Date().getFullYear()-2003,first=(ps[0].match(/^[^.]+\./)||[ps[0]])[0];
-const mission=ad.mission||'To craft timeless treasures that celebrate life’s precious moments, creating jewellery that resonates with love, tradition, and personal milestones.';
-const vision=ad.vision||'To be a trusted leader in fine jewellery, where tradition meets innovation, creating enduring elegance for generations to cherish.';
-const zilara=ad.zilara_note||'We are a proud Authorized Dealer of Zilara by Jewel One. Known for its impeccable quality and stunning designs, Zilara offers a diverse silver collection that perfectly blends tradition with contemporary elegance.';
+const mission=cmsTxt('about_mission',esc(ad.mission||'To craft timeless treasures that celebrate life’s precious moments, creating jewellery that resonates with love, tradition, and personal milestones.'));
+const vision=cmsTxt('about_vision',esc(ad.vision||'To be a trusted leader in fine jewellery, where tradition meets innovation, creating enduring elegance for generations to cherish.'));
+const zilara=cmsTxt('about_zilara',esc(ad.zilara_note||'We are a proud Authorized Dealer of Zilara by Jewel One. Known for its impeccable quality and stunning designs, Zilara offers a diverse silver collection that perfectly blends tradition with contemporary elegance.'));
 const mq=['916 BIS Hallmarked Gold','Zilara Sterling Silver','Mugappu Chain','Custom Designs','Since 2003'].map(x=>`<span>${x}</span><b>◆</b>`).join('');
-return `<section class=ab-hero><video class=abv autoplay muted loop playsinline preload=auto poster="images/hero1.jpg" aria-hidden=true><source src="videos/about-video.mp4" type="video/mp4"></video><div class=wrap><div class=in><span class=eyebrow>About Shree Devi Jewellers</span><h1>Where Every Piece Is a <em>Masterpiece</em></h1><p>${esc(first)}</p><div class=bt><a class=btn href="#/shop/">Explore Collections</a><a class="btn o" href="#/contact">Visit Our Store</a></div></div></div></section>
-<div class=ab-mq aria-hidden=true><div class=mqr><div>${mq}${mq}${mq}${mq}</div></div><div class="mqr rv"><div>${mq}${mq}${mq}${mq}</div></div></div>
-<section class="dark ab-stats"><div class="wrap ab-sg">${[[yrs,0,'+','Years of Trust'],[916,0,'','BIS Hallmarked Gold'],[92.5,1,'','Zilara Sterling Silver'],[S.cats.length,0,'','Signature Collections']].map(c=>`<div class="rev"><b data-count=${c[0]} data-dec=${c[1]} data-suf="${c[2]}">0</b><span>${c[3]}</span></div>`).join('')}</div></section>
-<section class=peach><div class=wrap><div class="head rev"><span class=eyebrow>Our Expertise</span><h2>Gold, Silver, Mugappu Chain &amp; More</h2></div><div class="xp rev"><div class=xp-img><img id=abi src="${AB[0].img}" alt="${AB[0].t}" style="object-position:${AB[0].pos}"><i class=bd id=abb>${AB[0].b}</i><span class=xp-n><b id=abn>01</b><i></i>04</span></div><div class=xp-body><div class=xp-tabs role=tablist>${AB.map((a,i)=>`<button role=tab class="${i?'':'on'}" onclick="abTab(${i},this)">${a.tab||a.s}</button>`).join('')}</div><div id=abt>${xpHTML(AB[0],0)}</div></div></div></div></section>
-<section class="dark ab-zl"><div class="wrap ab-zg"><div class="rev"><span class=eyebrow>Authorized Dealer</span><h2>Zilara – Silver Redefined</h2><p>${esc(zilara)}</p><a class=btn href="${abLink(AB[1])}">Explore Silver</a></div><div class="ab-zi rev"><img src="images/coll-silver.jpg" alt="Zilara sterling silver jewellery"><i class=bd>92.5</i></div></div></section>
-<section class=mv2><div class=wrap><div class="head rev"><span class=eyebrow>Our Purpose</span><h2>Guided by Tradition, Crafted with Love</h2></div><div class=mvg><article class="mvc rev"><div class=mvh><span class=mvi><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=12 cy=12 r=9></circle><circle cx=12 cy=12 r=5></circle><circle cx=12 cy=12 r=1.2></circle></svg></span></div><span class=eyebrow>Our</span><h3>Mission</h3><i class=xp-line></i><p>${esc(mission)}</p></article><article class="mvc dk rev"><div class=mvh><span class=mvi><svg viewBox="0 0 24 24" aria-hidden=true><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx=12 cy=12 r=3></circle></svg></span></div><span class=eyebrow>Our</span><h3>Vision</h3><i class=xp-line></i><p>${esc(vision)}</p></article></div></div></section>`}
+const abPoster=cmsImg('about_hero_poster','images/hero1.jpg','About Shree Devi Jewellers');
+const abFirst=cmsImg(AB[0].slotKey,AB[0].img,AB[0].t);
+const abZil=cmsImg('about_zilara_img','images/coll-silver.jpg','Zilara sterling silver jewellery');
+const abVidCfg=(window.__SDJ_CMS&&window.__SDJ_CMS.videos)||{};
+const abVidUrl=abVidCfg.about_hero_url||'videos/about-video.mp4';
+const abYt=(String(abVidUrl).match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/)||[])[1]||'';
+const abVidHtml=abYt?`<iframe class=abv src="https://www.youtube.com/embed/${esc(abYt)}?rel=0&amp;modestbranding=1${abVidCfg.about_hero_autoplay!==false?'&amp;autoplay=1':''}${abVidCfg.about_hero_muted!==false?'&amp;mute=1':''}${abVidCfg.about_hero_loop!==false?`&amp;loop=1&amp;playlist=${esc(abYt)}`:''}&amp;controls=${abVidCfg.about_hero_controls?1:0}" allow="autoplay; encrypted-media" style="border:0;pointer-events:none" aria-hidden=true></iframe>`:`<video class=abv ${abVidCfg.about_hero_autoplay!==false?'autoplay ':''}${abVidCfg.about_hero_muted!==false?'muted ':''}${abVidCfg.about_hero_loop!==false?'loop ':''}${abVidCfg.about_hero_controls?'controls ':''}playsinline preload=auto poster="${esc(abPoster.src)}" aria-hidden=true><source src="${esc(abVidUrl)}" type="video/mp4"></video>`;
+return `<section class=ab-hero data-cms-sec=about_hero>${abVidHtml}<div class=wrap><div class=in><span class=eyebrow>${cmsTxt('about_eyebrow','About Shree Devi Jewellers')}</span><h1>${cmsTxt('about_heading','Where Every Piece Is a <em>Masterpiece</em>')}</h1><p>${cmsTxt('about_lead',esc(first))}</p><div class=bt>${(()=>{const be=getBtnCfg('about_hero_explore','#/shop/');return be.enabled?`<a class=btn ${be.attrs}>Explore Collections</a>`:''})()}${(()=>{const bv=getBtnCfg('about_hero_visit','#/contact');return bv.enabled?`<a class="btn o" ${bv.attrs}>Visit Our Store</a>`:''})()}</div></div></div></section>
+<div class=ab-mq data-cms-sec=about_marquee aria-hidden=true><div class=mqr><div>${mq}${mq}${mq}${mq}</div></div><div class="mqr rv"><div>${mq}${mq}${mq}${mq}</div></div></div>
+<section class="dark ab-stats" data-cms-sec=about_stats><div class="wrap ab-sg">${[[yrs,0,'+','Years of Trust'],[916,0,'','BIS Hallmarked Gold'],[92.5,1,'','Zilara Sterling Silver'],[S.cats.length,0,'','Signature Collections']].map(c=>`<div class="rev"><b data-count=${c[0]} data-dec=${c[1]} data-suf="${c[2]}">0</b><span>${c[3]}</span></div>`).join('')}</div></section>
+<section class=peach data-cms-sec=about_expertise><div class=wrap><div class="head rev"><span class=eyebrow>Our Expertise</span><h2>Gold, Silver, Mugappu Chain &amp; More</h2></div><div class="xp rev"><div class=xp-img><img id=abi data-cms-img="${AB[0].slotKey}" src="${esc(abFirst.src)}" alt="${esc(abFirst.alt)}" style="object-position:${AB[0].pos}"><i class=bd id=abb>${AB[0].b}</i><span class=xp-n><b id=abn>01</b><i></i>04</span></div><div class=xp-body><div class=xp-tabs role=tablist>${AB.map((a,i)=>`<button role=tab class="${i?'':'on'}" onclick="abTab(${i},this)">${a.tab||a.s}</button>`).join('')}</div><div id=abt>${xpHTML(AB[0],0)}</div></div></div></div></section>
+<section class="dark ab-zl" data-cms-sec=about_zilara><div class="wrap ab-zg"><div class="rev"><span class=eyebrow>Authorized Dealer</span><h2>Zilara – Silver Redefined</h2><p>${zilara}</p>${(()=>{const bz=getBtnCfg('about_zilara',AB[1].url,'About Us','Zilara Section (Explore Silver)');return bz.enabled?`<a class=btn ${bz.attrs}>Explore Silver</a>`:''})()}</div><div class="ab-zi rev"><img data-cms-img=about_zilara_img src="${esc(abZil.src)}" alt="${esc(abZil.alt)}"><i class=bd>92.5</i></div></div></section>
+<section class=mv2 data-cms-sec=about_mv><div class=wrap><div class="head rev"><span class=eyebrow>Our Purpose</span><h2>Guided by Tradition, Crafted with Love</h2></div><div class=mvg><article class="mvc rev"><div class=mvh><span class=mvi><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=12 cy=12 r=9></circle><circle cx=12 cy=12 r=5></circle><circle cx=12 cy=12 r=1.2></circle></svg></span></div><span class=eyebrow>Our</span><h3>Mission</h3><i class=xp-line></i><p>${mission}</p></article><article class="mvc dk rev"><div class=mvh><span class=mvi><svg viewBox="0 0 24 24" aria-hidden=true><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx=12 cy=12 r=3></circle></svg></span></div><span class=eyebrow>Our</span><h3>Vision</h3><i class=xp-line></i><p>${vision}</p></article></div></div></section>`}
 let selShowroomIdx=0;
 function contact(){
 const activePhs=getActivePhones();
@@ -1385,7 +1674,7 @@ const curRoom=rooms[selShowroomIdx]||rooms[0];
 const branchTabs=rooms.length>1?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${rooms.map((rm,idx)=>`<button type=button class="btn sm ${idx===selShowroomIdx?'d':'o2'}" onclick="selShowroomIdx=${idx};route(true)">${esc(rm.name)}</button>`).join('')}</div>`:'';
 const mapSrc=curRoom.embed_url||defEmbed;
 const dirLink=curRoom.directions_url||curRoom.maps_url;
-return `<div class=pg><span class=eyebrow>Get in Touch</span><h1>Contact Us</h1></div><section class=ctp><div class="wrap ctg"><aside class=cti><span class=eyebrow>Our Store</span><h3>Visit Shree Devi Jewellers</h3><i class=xp-line></i><div class=ctl><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></i><div><small>Phone</small>${phLinks}</div></div><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><rect x=3 y=5 width=18 height=14 /><path d="m3 7 9 6 9-6"/></svg></i><div><small>Email</small>${emLinks}</div></div>${waLinks}<div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg></i><div><small>${esc(curRoom.name||'Address')}</small><span>${esc(curRoom.address||AD)}</span>${curRoom.hours?`<div style="font-size:12.5px;color:var(--mut);margin-top:3px">${esc(curRoom.hours)}</div>`:''}${dirLink?`<a href="${esc(dirLink)}" target=_blank rel=noopener style="display:inline-block;margin-top:4px;font-size:13px;font-weight:600;color:var(--plum)">Get Directions &rarr;</a>`:''}</div></div></div></aside><div class=ctf><span class=eyebrow>Write to Us</span><h3>Send an Enquiry</h3><i class=xp-line></i><form onsubmit="enq(event)"><div class=fld><label for=cn1>Your name</label><input id=cn1 name=n placeholder="Your name" required></div><div class=fld><label for=cp1>Phone</label><input id=cp1 name=p placeholder="Phone" required></div><div class=fld><label for=ce1>Email (optional)</label><input id=ce1 name=e type=email placeholder="Email for reply"></div><div class=fld><label for=cm1>Message</label><textarea id=cm1 name=m rows=4 placeholder="How can we help?" required></textarea></div><div id=enq-msg style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:6px;font-size:13.5px"></div><button class="btn d">Send Enquiry<svg viewBox="0 0 24 24" aria-hidden=true><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></form></div></div><div class="wrap ctmap">${branchTabs}<iframe src="${esc(mapSrc)}" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="${esc(curRoom.name||'Shree Devi Jewellers location')}"></iframe></div></section>`}
+return `<div class=pg><span class=eyebrow>${cmsTxt('contact_eyebrow','Get in Touch')}</span><h1>${cmsTxt('contact_heading','Contact Us')}</h1></div><section class=ctp data-cms-sec=contact_info><div class="wrap ctg"><aside class=cti><span class=eyebrow>Our Store</span><h3>${cmsTxt('contact_store_heading','Visit Shree Devi Jewellers')}</h3><i class=xp-line></i><div class=ctl><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></i><div><small>Phone</small>${phLinks}</div></div><div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><rect x=3 y=5 width=18 height=14 /><path d="m3 7 9 6 9-6"/></svg></i><div><small>Email</small>${emLinks}</div></div>${waLinks}<div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg></i><div><small>${esc(curRoom.name||'Address')}</small><span>${esc(curRoom.address||AD)}</span>${curRoom.hours?`<div style="font-size:12.5px;color:var(--mut);margin-top:3px">${esc(curRoom.hours)}</div>`:''}${dirLink?`<a href="${esc(dirLink)}" target=_blank rel=noopener style="display:inline-block;margin-top:4px;font-size:13px;font-weight:600;color:var(--plum)">Get Directions &rarr;</a>`:''}</div></div></div></aside><div class=ctf><span class=eyebrow>Write to Us</span><h3>${cmsTxt('contact_form_heading','Send an Enquiry')}</h3><i class=xp-line></i><form onsubmit="enq(event)"><div class=fld><label for=cn1>Your name</label><input id=cn1 name=n placeholder="Your name" required></div><div class=fld><label for=cp1>Phone</label><input id=cp1 name=p placeholder="Phone" required></div><div class=fld><label for=ce1>Email (optional)</label><input id=ce1 name=e type=email placeholder="Email for reply"></div><div class=fld><label for=cm1>Message</label><textarea id=cm1 name=m rows=4 placeholder="How can we help?" required></textarea></div><div id=enq-msg style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:6px;font-size:13.5px"></div><button class="btn d">Send Enquiry<svg viewBox="0 0 24 24" aria-hidden=true><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></form></div></div><div class="wrap ctmap" data-cms-sec=contact_map>${branchTabs}<iframe src="${esc(mapSrc)}" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="${esc(curRoom.name||'Shree Devi Jewellers location')}"></iframe></div></section>`}
 async function enq(e){
   e.preventDefault();
   const f=e.target,btn=f.querySelector('button'),msgBox=$('#enq-msg');
@@ -1421,10 +1710,10 @@ async function hydrateCustomer(){
 function clientLogin(){if(cu){location.hash='#/account';return''}
 if(lgTab==='forgot'||lgTab==='reset'){
   const isReset=lgTab==='reset';
-  return `<section><div class=wrap><form class=lg id=clf onsubmit="event.preventDefault();clResetSubmit(this)"><img src="images/logo.png" alt=""><h3>${isReset?'Set New Password':'Forgot Password'}</h3><p style="font-size:13px;color:var(--mut)">${isReset?'Enter the reset code emailed to you and your new password.':'Enter your registered email or mobile number to receive a password reset token.'}</p>${isReset?`<input name=token placeholder="Reset Token *" required><input type=password name=password placeholder="New Password (min 6 chars) *" required>`:`<input name=identifier placeholder="Registered email or mobile number *" required>`}<button class="btn d">${isReset?'Reset Password':'Send Reset Code'}</button><div style="display:flex;justify-content:space-between;font-size:13px"><button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab='${isReset?'forgot':'reset'}';route()">${isReset?'Request new code':'Have a reset token?'}</button><button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab='in';route()">Back to Login</button></div></form></div></section>`;
+  return `<section><div class=wrap><form class=lg id=clf onsubmit="event.preventDefault();clResetSubmit(this)"><img data-cms-img=login_page_logo src="${esc(cmsImg('login_page_logo','images/logo.png','Shree Devi Jewellers').src)}" alt="Shree Devi Jewellers"><h3>${isReset?'Set New Password':'Forgot Password'}</h3><p style="font-size:13px;color:var(--mut)">${isReset?'Enter the reset code emailed to you and your new password.':'Enter your registered email or mobile number to receive a password reset token.'}</p>${isReset?`<input name=token placeholder="Reset Token *" required><input type=password name=password placeholder="New Password (min 6 chars) *" required>`:`<input name=identifier placeholder="Registered email or mobile number *" required>`}<button class="btn d">${isReset?'Reset Password':'Send Reset Code'}</button><div style="display:flex;justify-content:space-between;font-size:13px"><button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab='${isReset?'forgot':'reset'}';route()">${isReset?'Request new code':'Have a reset token?'}</button><button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab='in';route()">Back to Login</button></div></form></div></section>`;
 }
 const reg=lgTab=='up';
-return `<section><div class=wrap><form class=lg id=clf novalidate onsubmit="event.preventDefault();clSubmit(this)"><img src="images/logo.png" alt=""><h3>${reg?'Create Account':'Welcome Back'}</h3><div style="display:flex;gap:6px"><button type=button class="btn ${reg?'o2':'d'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='in';route()">Login</button><button type=button class="btn ${reg?'d':'o2'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='up';route()">Sign Up</button></div>${reg?'<input name=n placeholder="Full name" autocomplete=name>':''}<input name=u placeholder="${reg?'Mobile number (10 digits)':'Mobile number or email'}" autocomplete="${reg?'tel':'username'}" inputmode="${reg?'tel':'text'}">${reg?'<input name=e type=email placeholder="Email (optional)" autocomplete=email><input name=a placeholder="City / Address (optional)">':''}<input type=password name=p placeholder="Password${reg?' (min 6 characters)':''}" autocomplete="${reg?'new-password':'current-password'}"><div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type=checkbox style="width:auto;min-height:0;margin:0" onchange="this.form.p.type=this.checked?'text':'password'"> Show</label>${!reg?'<button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab=\'forgot\';route()">Forgot Password?</button>':''}</div><button class="btn d">${reg?'Create Account':'Login'}</button><a href="#/" style="font-size:13px">← Back to website</a></form></div></section>`}
+return `<section><div class=wrap><form class=lg id=clf novalidate onsubmit="event.preventDefault();clSubmit(this)"><img data-cms-img=login_page_logo src="${esc(cmsImg('login_page_logo','images/logo.png','Shree Devi Jewellers').src)}" alt="Shree Devi Jewellers"><h3>${reg?'Create Account':'Welcome Back'}</h3><div style="display:flex;gap:6px"><button type=button class="btn ${reg?'o2':'d'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='in';route()">Login</button><button type=button class="btn ${reg?'d':'o2'}" style="flex:1;min-width:0;padding:0 6px" onclick="lgTab='up';route()">Sign Up</button></div>${reg?'<input name=n placeholder="Full name" autocomplete=name>':''}<input name=u placeholder="${reg?'Mobile number (10 digits)':'Mobile number or email'}" autocomplete="${reg?'tel':'username'}" inputmode="${reg?'tel':'text'}">${reg?'<input name=e type=email placeholder="Email (optional)" autocomplete=email><input name=a placeholder="City / Address (optional)">':''}<input type=password name=p placeholder="Password${reg?' (min 6 characters)':''}" autocomplete="${reg?'new-password':'current-password'}"><div style="display:flex;justify-content:space-between;align-items:center;font-size:13px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type=checkbox style="width:auto;min-height:0;margin:0" onchange="this.form.p.type=this.checked?'text':'password'"> Show</label>${!reg?'<button type=button style="background:none;border:0;color:var(--plum);cursor:pointer;padding:0" onclick="lgTab=\'forgot\';route()">Forgot Password?</button>':''}</div><button class="btn d">${reg?'Create Account':'Login'}</button><a href="#/" style="font-size:13px">← Back to website</a></form></div></section>`}
 async function clResetSubmit(f){
   const btn=f.querySelector('button.d');if(btn)btn.disabled=true;
   try{
@@ -1453,7 +1742,7 @@ async function clLogout(){try{await fetch('/api/customer/logout',{method:'POST'}
 let colSearchQ='';
 function collectionsPage(){
   const cols=(S.curated_collections||[]).filter(c=>!colSearchQ||(c.name+' '+c.description).toLowerCase().includes(colSearchQ.toLowerCase()));
-  return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>Curated Collections</h1></div><section><div class=wrap><div class=tools><input id=cols-q type=text placeholder="Search curated collections..." value="${esc(colSearchQ)}" oninput="colSearchQ=this.value;filterCollectionsGrid()" style="max-width:380px"><a class="btn o2" href="#/shop/">Browse All Jewellery</a></div><div class="grid cats" id=cols-grid>${cols.length?cols.map(c=>`<a class="cat rev in" href="#/collection/${encodeURIComponent(c.slug)}"><img src="${esc(c.cover_image)}" alt="${esc(c.name)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>`).join(''):'<p>No matching collections found.</p>'}</div></div></section>`;
+  return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>Curated Collections</h1></div><section data-cms-sec=collections_grid><div class=wrap><div class=tools><input id=cols-q type=text placeholder="Search curated collections..." value="${esc(colSearchQ)}" oninput="colSearchQ=this.value;filterCollectionsGrid()" style="max-width:380px"><a class="btn o2" href="#/shop/">Browse All Jewellery</a></div><div class="grid cats" id=cols-grid>${cols.length?cols.map(c=>{const cm=cmsImg('collection_cover_'+c.id,c.cover_image,c.name);return `<a class="cat rev in" href="#/collection/${encodeURIComponent(c.slug)}"><img data-cms-img="collection_cover_${c.id}" src="${esc(cm.src)}" alt="${esc(cm.alt)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>`}).join(''):'<p>No matching collections found.</p>'}</div></div></section>`;
 }
 function filterCollectionsGrid(){
   const g=$('#cols-grid');if(!g)return;
@@ -1621,21 +1910,23 @@ async function submitCheckout(e){
 function customPage(slug){
   const clean=decodeURIComponent(slug||'').replace(/^\/+|\/+$/g,'');
   const pg=(S.pages||[]).find(p=>p.slug===clean);
-  if(!pg)return `<div class=pg><span class=eyebrow>Page Not Found</span><h1>Sorry, Page Unavailable</h1></div><section><div class=wrap style="text-align:center"><p style="margin-bottom:18px">This page is either a draft or no longer exists.</p><a class="btn d" href="#/">Return Home</a></div></section>`;
+  if(!pg){const bNf=getBtnCfg('notfound_return_home','#/',pg||'Custom / 404 Page','Return Home');return `<div class=pg><span class=eyebrow>Page Not Found</span><h1>Sorry, Page Unavailable</h1></div><section><div class=wrap style="text-align:center"><p style="margin-bottom:18px">This page is either a draft or no longer exists.</p>${bNf.enabled?`<a class="btn d" ${bNf.attrs}>Return Home</a>`:''}</div></section>`;}
   const bgCls=s=>s.bg_style==='plum'?' class=dark':s.bg_style==='peach'?' class=peach':s.bg_style==='white'?' style="background:#fff"':'';
   const secs=(pg.sections||[]).map(s=>{
     const align=s.align==='center'?'text-align:center':'text-align:left';
+    const sc=s.button_text?getBtnCfg(s.button_key||'',s.button_url||'#/shop/',pg.title,s.button_text):{enabled:false,attrs:''};
     if(s.type==='hero_banner'){
-      return `<section class=dark style="padding:56px 0;${s.image_url?`background:linear-gradient(90deg,rgba(59,0,33,.9),rgba(59,0,33,.6)),url('${esc(s.image_url)}') center/cover`:''}"><div class=wrap style="${align}">${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<h1 style="margin:8px 0;color:var(--cream)">${esc(s.heading||pg.title)}</h1>${s.text?`<p style="max-width:680px;${s.align==='center'?'margin:12px auto':'margin:12px 0'};color:#f2dfcb">${esc(s.text)}</p>`:''}${s.button_text?`<a class=btn href="${esc(s.button_url||'#/shop/')}">${esc(s.button_text)}</a>`:''}</div></section>`;
+      return `<section class=dark style="padding:56px 0;${s.image_url?`background:linear-gradient(90deg,rgba(59,0,33,.9),rgba(59,0,33,.6)),url('${esc(s.image_url)}') center/cover`:''}"><div class=wrap style="${align}">${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<h1 style="margin:8px 0;color:var(--cream)">${esc(s.heading||pg.title)}</h1>${s.text?`<p style="max-width:680px;${s.align==='center'?'margin:12px auto':'margin:12px 0'};color:#f2dfcb">${esc(s.text)}</p>`:''}${s.button_text&&sc.enabled?`<a class=btn ${sc.attrs}>${esc(s.button_text)}</a>`:''}</div></section>`;
     }
     if(s.type==='split_banner'){
-      return `<section${bgCls(s)}><div class="wrap split"><div>${s.image_url?`<img src="${esc(s.image_url)}" alt="${esc(s.heading||pg.title)}">`:''}</div><div style="${align}">${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<h2 style="margin:8px 0">${esc(s.heading||'')}</h2>${s.text?`<p style="margin:12px 0">${esc(s.text)}</p>`:''}${s.button_text?`<a class="btn d" href="${esc(s.button_url||'#/shop/')}">${esc(s.button_text)}</a>`:''}</div></div></section>`;
+      return `<section${bgCls(s)}><div class="wrap split"><div>${s.image_url?`<img src="${esc(s.image_url)}" alt="${esc(s.heading||pg.title)}">`:''}</div><div style="${align}">${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<h2 style="margin:8px 0">${esc(s.heading||'')}</h2>${s.text?`<p style="margin:12px 0">${esc(s.text)}</p>`:''}${s.button_text&&sc.enabled?`<a class="btn d" ${sc.attrs}>${esc(s.button_text)}</a>`:''}</div></div></section>`;
     }
     if(s.type==='image_gallery'){
       return `<section${bgCls(s)}><div class=wrap><div class=head>${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<h2>${esc(s.heading||'Gallery')}</h2></div><div class=grid>${(s.images||[]).map(u=>`<div class="cat rev"><img src="${esc(u)}" alt="${esc(s.heading||pg.title)}"></div>`).join('')}</div></div></section>`;
     }
     if(s.type==='cta_button'){
-      return `<section class=cta><i class=tp></i><div class=wrap><div class="cta-box rev"><i class=cta-orn></i>${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<p class=quote>${esc(s.heading||s.text||pg.title)}</p>${s.text&&s.heading?`<p style="color:#edd9c7;margin-bottom:16px">${esc(s.text)}</p>`:''}<div class=bt><a class=btn href="${esc(s.button_url||'#/contact')}">${esc(s.button_text||'Explore')}</a></div></div></div></section>`;
+      const cc=getBtnCfg(s.button_key||'',s.button_url||'#/contact',pg.title,s.button_text||'Explore');
+      return `<section class=cta><i class=tp></i><div class=wrap><div class="cta-box rev"><i class=cta-orn></i>${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}<p class=quote>${esc(s.heading||s.text||pg.title)}</p>${s.text&&s.heading?`<p style="color:#edd9c7;margin-bottom:16px">${esc(s.text)}</p>`:''}${cc.enabled?`<div class=bt><a class=btn ${cc.attrs}>${esc(s.button_text||'Explore')}</a></div>`:''}</div></div></section>`;
     }
     return `<section${bgCls(s)}><div class=wrap style="${align};max-width:920px">${s.subheading?`<span class=eyebrow>${esc(s.subheading)}</span>`:''}${s.heading?`<h2 style="margin:8px 0">${esc(s.heading)}</h2>`:''}${s.text?`<p style="margin-top:12px;white-space:pre-line">${esc(s.text)}</p>`:''}</div></section>`;
   }).join('');
@@ -1647,8 +1938,8 @@ function applySeo(r,a){
   else if(r==='contact')key='contact';
   else if(r==='shop')key='shop';
   const pgSeo=(SEO_CFG&&SEO_CFG[key])||(SEO_CFG.home)||{};
-  let title=pgSeo.title||'Shree Devi Jewellers | Gold, Silver & Mugappu Chain';
-  let desc=pgSeo.description||'';
+  let title=cmsTxt('seo_'+key+'_title',pgSeo.title||'Shree Devi Jewellers | Gold, Silver & Mugappu Chain');
+  let desc=cmsTxt('seo_'+key+'_desc',pgSeo.description||'');
   let kw=pgSeo.keywords||'';
   if(r==='p'&&a){
     const pr=S.products.find(x=>String(x.id)===String(a)||String(x.db_id)===String(a));
@@ -1665,10 +1956,43 @@ function applySeo(r,a){
   const dm=document.querySelector('meta[name="description"]');if(dm&&desc)dm.setAttribute('content',desc);
   const km=document.querySelector('meta[name="keywords"]');if(km&&kw)km.setAttribute('content',kw);
 }
+function getActivePlugin(slug){return (Array.isArray(S.active_plugins)?S.active_plugins:[]).find(x=>x&&x.slug===slug)||null}
+function applyActivePluginsRuntime(r,a){
+  // 1. WhatsApp Concierge Tooltip
+  const waBtn=$('#wa');
+  const waPlg=getActivePlugin('whatsapp-concierge-bubble');
+  if(waBtn){
+    if(waPlg&&waPlg.config?.tooltip_text)waBtn.title=waPlg.config.tooltip_text;
+    else waBtn.removeAttribute('title');
+  }
+  // 2. Schema.org JSON-LD Structured Data SEO
+  let ld=$('#sdj-plugin-schema');
+  const seoPlg=getActivePlugin('schema-jsonld-seo');
+  if(seoPlg){
+    if(!ld){ld=document.createElement('script');ld.id='sdj-plugin-schema';ld.type='application/ld+json';document.head.appendChild(ld);}
+    let schemaObj={'@context':'https://schema.org','@type':seoPlg.config?.business_type||'JewelryStore',name:'Shree Devi Jewellers',telephone:PHD||PH,email:EM,address:AD};
+    if(r==='p'&&a){
+      const pr=S.products.find(x=>String(x.id)===String(a)||String(x.db_id)===String(a));
+      if(pr){
+        const cp=computeProdPricing(pr);
+        schemaObj={'@context':'https://schema.org','@type':'Product',name:pr.name,sku:pr.sku||pr.id,category:pr.cat,description:pr.desc||pr.name,offers:{'@type':'Offer',priceCurrency:seoPlg.config?.price_currency||'INR',price:cp.unit_price||0,availability:pr.stock_qty>0?'https://schema.org/InStock':'https://schema.org/OutOfStock'}};
+      }
+    }
+    ld.textContent=JSON.stringify(schemaObj);
+  }else if(ld){ld.remove()}
+  // 3. GA4 Safe Connector
+  const gaPlg=getActivePlugin('ga4-meta-analytics');
+  const gaId=gaPlg&&gaPlg.config?.ga4_id&&/^G-[A-Z0-9]{6,15}$/i.test(gaPlg.config.ga4_id)?gaPlg.config.ga4_id:'';
+  if(gaId&&!window.__SDJ_GA_LOADED){
+    window.__SDJ_GA_LOADED=gaId;
+    const sc=document.createElement('script');sc.async=true;sc.src='https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(gaId);document.head.appendChild(sc);
+    window.dataLayer=window.dataLayer||[];function gtag(){window.dataLayer.push(arguments)}gtag('js',new Date());gtag('config',gaId);
+  }
+}
 /* router */
 let tm;function route(keep){lc();const h=location.hash.slice(2).split('/'),r=h[0],a=h.slice(1).join('/');if(r=='admin'){location.replace('/admin');return}const y=scrollY;clearInterval(tm);clearTimeout(pt);
 if(r!='checkout'&&lastOrder)lastOrder=null;
-const pg=header()+({'':home,shop:()=>shop(a),collections:collectionsPage,collection:()=>collectionView(a),p:()=>{selVarName='';return prod(a)},page:()=>customPage(a),about,contact,login:clientLogin,'reset-password':()=>{lgTab='reset';return clientLogin()},account:clientAccount,checkout}[r]||home)()+footer();$('#app').innerHTML=pg;applySeo(r,a);keep?scrollTo(0,y):scrollTo(0,0);
+const pg=header()+({'':home,shop:()=>shop(a),collections:collectionsPage,collection:()=>collectionView(a),p:()=>{selVarName='';return prod(a)},page:()=>customPage(a),about,contact,login:clientLogin,'reset-password':()=>{lgTab='reset';return clientLogin()},account:clientAccount,checkout}[r]||home)()+footer();$('#app').innerHTML=pg;applyCmsConfig(S);applySeo(r,a);applyActivePluginsRuntime(r,a);keep?scrollTo(0,y):scrollTo(0,0);
 const wa=$('#wa');if(wa)wa.style.display='';const bt=$('#btt');if(bt)bt.style.display='';typeSearch();paintRates(false);if(r=='about'){initAbout();aboutVideo()}onScr();fit();document.fonts&&document.fonts.ready.then(fit);
 const io=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&e.target.classList.add('in')),{threshold:.12});document.querySelectorAll('.rev').forEach(e=>io.observe(e));
 const vo=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?e.target.play().catch(()=>{}):e.target.pause()),{threshold:.4});document.querySelectorAll('.vc video').forEach(v=>vo.observe(v));

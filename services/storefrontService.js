@@ -24,6 +24,18 @@ function setWebsiteContent(key, value) {
   `).run(key, JSON.stringify(value));
 }
 
+function sanitizeCustomCss(raw = '') {
+  let css = String(raw || '');
+  if (css.length > 200000) css = css.slice(0, 200000);
+  css = css
+    .replace(/<\/?\s*(?:style|script|iframe|object|embed|link|meta|svg|math|form|input|button|base)[^>]*>/gi, '')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/expression\s*\(/gi, '')
+    .replace(/behavior\s*:/gi, '')
+    .replace(/-moz-binding\s*:/gi, '');
+  return css.trim();
+}
+
 function isSilverEntity(categoryName = '', purity = '') {
   return /silver/i.test(String(categoryName || '')) || /silver/i.test(String(purity || ''));
 }
@@ -95,6 +107,8 @@ function formatProductRow(row, imageRows, latestRate = null, storeSettings = nul
     variants,
     stock_qty: Number(row.stock_qty ?? 0),
     low_stock_threshold: Number(row.low_stock_threshold ?? 2),
+    style: row.style || meta.style || '',
+    availability: row.availability || meta.availability || (Number(row.stock_qty ?? 0) > 0 ? 'In Stock' : 'Out of Stock'),
     is_featured: !!row.is_featured,
     feat: !!row.is_featured,
     is_published: !!row.is_published,
@@ -369,7 +383,20 @@ function getShowrooms({ activeOnly = false } = {}) {
   }));
 }
 
-function getStorefrontPayload() {
+function getButtonLinks({ enabledOnly = false } = {}) {
+  const rows = db.prepare(`
+    SELECT * FROM button_links
+    ${enabledOnly ? 'WHERE is_enabled = 1' : ''}
+    ORDER BY page_name ASC, display_order ASC, id ASC
+  `).all();
+  return rows.map(r => ({
+    ...r,
+    is_enabled: !!r.is_enabled,
+    is_system: !!r.is_system
+  }));
+}
+
+function getStorefrontPayload(options = {}) {
   const categories = getCategories({ activeOnly: true });
   const collections = getCollections({ activeOnly: true }).map(c => c.name);
   const products = getProducts({ publishedOnly: true });
@@ -387,6 +414,35 @@ function getStorefrontPayload() {
   const waNumbers = (content.whatsapp_numbers || []).filter(w => w.is_active !== false);
   const phoneNumbers = (content.contact_numbers || []).filter(p => p.is_active !== false);
   const emailList = (content.contact_emails || []).filter(e => e.is_active !== false);
+  const allButtons = getButtonLinks({ enabledOnly: false });
+  const buttonLinksMap = {};
+  for (const b of allButtons) {
+    buttonLinksMap[b.button_key] = b;
+  }
+
+  const pubRow = db.prepare(`SELECT version_num, config_json, updated_at FROM cms_versions WHERE status = 'published' ORDER BY version_num DESC, id DESC LIMIT 1`).get();
+  const cmsRow = options.preview
+    ? (db.prepare(`SELECT version_num, config_json, updated_at FROM cms_versions WHERE status = 'draft' ORDER BY id DESC LIMIT 1`).get() || pubRow)
+    : pubRow;
+  let cmsConfig = null;
+  if (cmsRow?.config_json) {
+    try { cmsConfig = JSON.parse(cmsRow.config_json); } catch (_) { cmsConfig = null; }
+  }
+  const customFonts = db.prepare(`SELECT id, font_name, font_family, file_url, format, font_weight FROM custom_fonts ORDER BY id DESC`).all();
+  let activePlugins = [];
+  try {
+    activePlugins = db.prepare(`SELECT slug, name, version, category, config_json FROM plugins WHERE is_active = 1`).all().map(pl => {
+      let cfg = {};
+      try { cfg = JSON.parse(pl.config_json || '{}'); } catch {}
+      const safeCfg = {};
+      for (const [k, v] of Object.entries(cfg)) {
+        if (!/secret|password|token|private_key/i.test(k)) safeCfg[k] = v;
+      }
+      return { slug: pl.slug, name: pl.name, version: pl.version, category: pl.category, config: safeCfg };
+    });
+  } catch (_) {
+    activePlugins = [];
+  }
 
   return {
     cats: categories,
@@ -396,6 +452,8 @@ function getStorefrontPayload() {
     menus,
     pages,
     showrooms,
+    button_links: allButtons.filter(b => b.is_enabled),
+    button_links_map: buttonLinksMap,
     razorpay: getPublicRazorpayInfo(),
     banners: content.hero_banners || [],
     promo_banners: content.promo_banners || [],
@@ -410,7 +468,15 @@ function getStorefrontPayload() {
     social: content.social_links || {},
     footer: content.footer_content || {},
     header_config: content.header_config || {},
-    footer_config: content.footer_config || {},
+    footer_config: {
+      ...(content.footer_config || {}),
+      divider_animation: content.footer_config?.divider_animation !== false
+    },
+    custom_css: {
+      enabled: Boolean(content.custom_css_settings?.enabled),
+      css: content.custom_css_settings?.enabled ? sanitizeCustomCss(content.custom_css_settings?.css || '') : '',
+      updated_at: content.custom_css_settings?.updated_at || ''
+    },
     appearance: content.appearance_settings || {},
     seo: content.seo_settings || {},
     price_settings: content.product_price_settings || { disable_auto_rate_pricing: false },
@@ -444,13 +510,19 @@ function getStorefrontPayload() {
       manual_override: !!rateConfig.manual_override,
       provider: rateConfig.provider || 'gold-api + fawazahmed0-currency-api',
       last_sync_at: rateConfig.last_sync_at || latestRate.updated_at
-    } : null
+    } : null,
+    cms: cmsConfig,
+    cms_version: cmsRow ? cmsRow.version_num : 0,
+    cms_preview: Boolean(options.preview),
+    custom_fonts: customFonts,
+    active_plugins: activePlugins
   };
 }
 
 module.exports = {
   getAllWebsiteContent,
   setWebsiteContent,
+  sanitizeCustomCss,
   isSilverEntity,
   defaultProductPlaceholder,
   getProducts,
@@ -461,6 +533,7 @@ module.exports = {
   getNavMenus,
   getCustomPages,
   getShowrooms,
+  getButtonLinks,
   logActivity,
   getStorefrontPayload
 };

@@ -32,6 +32,7 @@ const {
 const {
   getAllWebsiteContent,
   setWebsiteContent,
+  sanitizeCustomCss,
   defaultProductPlaceholder,
   getProducts,
   findProductByAnyId,
@@ -41,8 +42,12 @@ const {
   getNavMenus,
   getCustomPages,
   getShowrooms,
-  logActivity
+  getButtonLinks,
+  logActivity,
+  getStorefrontPayload
 } = require('../services/storefrontService');
+const cmsService = require('../services/cmsService');
+const pluginService = require('../services/pluginService');
 const { getStoreSettings, generateNextInvoiceNumber } = require('../services/pricingService');
 const {
   generateInvoicePdfBuffer,
@@ -65,7 +70,7 @@ const router = express.Router();
 const UPLOAD_ROOT = path.resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads');
 fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 
-const ALLOWED_FOLDERS = new Set(['products', 'categories', 'banners', 'content', 'rates', 'general']);
+const ALLOWED_FOLDERS = new Set(['products', 'categories', 'banners', 'content', 'rates', 'general', 'design', 'fonts']);
 const ALLOWED_MIME = new Map([
   ['image/jpeg', '.jpg'],
   ['image/jpg', '.jpg'],
@@ -104,6 +109,31 @@ const upload = multer({
   fileFilter(req, file, cb) {
     if (!ALLOWED_MIME.has(file.mimetype)) {
       return cb(new Error('Invalid file type. Allowed formats: JPG, PNG, WEBP, GIF.'));
+    }
+    cb(null, true);
+  }
+});
+
+const ALLOWED_FONT_EXT = new Set(['.woff', '.woff2', '.ttf', '.otf']);
+const fontStorage = multer.diskStorage({
+  destination(req, file, cb) {
+    const dir = path.join(UPLOAD_ROOT, 'fonts');
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename(req, file, cb) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const base = path.basename(file.originalname, ext).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 40) || 'font';
+    cb(null, `${base}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`);
+  }
+});
+const fontUpload = multer({
+  storage: fontStorage,
+  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  fileFilter(req, file, cb) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_FONT_EXT.has(ext)) {
+      return cb(new Error('Invalid font format. Allowed: WOFF, WOFF2, TTF, OTF.'));
     }
     cb(null, true);
   }
@@ -344,6 +374,11 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
       : Number(b.net_weight_grams);
     const variantsJson = Array.isArray(b.variants) ? JSON.stringify(b.variants) : (typeof b.variants_json === 'string' ? b.variants_json : '[]');
     const stockInit = Math.max(0, parseInt(b.stock_qty ?? 10, 10) || 0);
+    const styleVal = String(b.style ?? b.meta?.style ?? '').trim();
+    const availVal = String(b.availability ?? b.meta?.availability ?? (stockInit > 0 ? 'In Stock' : 'Out of Stock')).trim();
+    const metaObj = { ...(b.meta && typeof b.meta === 'object' ? b.meta : {}) };
+    if (styleVal) metaObj.style = styleVal;
+    if (availVal) metaObj.availability = availVal;
 
     const info = db.prepare(`
       INSERT INTO products (
@@ -351,8 +386,8 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
         price, mrp, weight_grams, net_weight_grams, purity, pricing_mode,
         making_charge_type, making_charge_value, wastage_pct, stone_charges,
         discount_amount, gst_pct, variants_json, low_stock_threshold, stock_qty,
-        is_featured, is_published, featured_image, meta_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        style, availability, is_featured, is_published, featured_image, meta_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       String(b.sku || '').trim(),
       String(b.barcode || '').trim(),
@@ -375,10 +410,12 @@ router.post('/products', requireRole('super_admin', 'manager', 'editor'), (req, 
       variantsJson,
       Math.max(0, parseInt(b.low_stock_threshold ?? 2, 10) || 0),
       stockInit,
+      styleVal,
+      availVal,
       b.is_featured ? 1 : 0,
       b.is_published === false ? 0 : 1,
       featuredImage,
-      JSON.stringify(b.meta && typeof b.meta === 'object' ? b.meta : {})
+      JSON.stringify(metaObj)
     );
 
     const pid = Number(info.lastInsertRowid);
@@ -619,6 +656,8 @@ router.patch('/products/bulk', requireRole('super_admin', 'manager', 'editor'), 
   if (b.price !== undefined && b.price !== '') { sets.push('price = ?'); params.push(Math.max(0, Number(b.price) || 0)); }
   if (b.mrp !== undefined && b.mrp !== '') { sets.push('mrp = ?'); params.push(Math.max(0, Number(b.mrp) || 0)); }
   if (b.stock_qty !== undefined && b.stock_qty !== '') { sets.push('stock_qty = ?'); params.push(Math.max(0, parseInt(b.stock_qty, 10) || 0)); }
+  if (b.style !== undefined && b.style !== '') { sets.push('style = ?'); params.push(String(b.style).trim()); }
+  if (b.availability !== undefined && b.availability !== '') { sets.push('availability = ?'); params.push(String(b.availability).trim()); }
   if (b.is_published !== undefined && b.is_published !== '') { sets.push('is_published = ?'); params.push(b.is_published === true || b.is_published === '1' ? 1 : 0); }
   if (b.is_featured !== undefined && b.is_featured !== '') { sets.push('is_featured = ?'); params.push(b.is_featured === true || b.is_featured === '1' ? 1 : 0); }
 
@@ -704,6 +743,11 @@ router.put('/products/:id', requireRole('super_admin', 'manager', 'editor'), (re
     const variantsJson = Array.isArray(b.variants)
       ? JSON.stringify(b.variants)
       : (typeof b.variants_json === 'string' ? b.variants_json : JSON.stringify(existing.variants || []));
+    const nextStyle = b.style !== undefined ? String(b.style).trim() : String(existing.style || existing.meta?.style || '');
+    const nextAvail = b.availability !== undefined ? String(b.availability).trim() : String(existing.availability || existing.meta?.availability || (nextStock > 0 ? 'In Stock' : 'Out of Stock'));
+    const nextMeta = { ...(existing.meta || {}), ...(b.meta && typeof b.meta === 'object' ? b.meta : {}) };
+    if (b.style !== undefined) nextMeta.style = nextStyle;
+    if (b.availability !== undefined) nextMeta.availability = nextAvail;
 
     db.prepare(`
       UPDATE products SET
@@ -711,7 +755,7 @@ router.put('/products/:id', requireRole('super_admin', 'manager', 'editor'), (re
         price = ?, mrp = ?, weight_grams = ?, net_weight_grams = ?, purity = ?, pricing_mode = ?,
         making_charge_type = ?, making_charge_value = ?, wastage_pct = ?, stone_charges = ?,
         discount_amount = ?, gst_pct = ?, variants_json = ?, low_stock_threshold = ?, stock_qty = ?,
-        is_featured = ?, is_published = ?, featured_image = ?, meta_json = ?,
+        style = ?, availability = ?, is_featured = ?, is_published = ?, featured_image = ?, meta_json = ?,
         updated_at = datetime('now')
       WHERE id = ?
     `).run(
@@ -736,10 +780,12 @@ router.put('/products/:id', requireRole('super_admin', 'manager', 'editor'), (re
       variantsJson,
       Math.max(0, parseInt(b.low_stock_threshold ?? existing.low_stock_threshold ?? 2, 10) || 0),
       nextStock,
+      nextStyle,
+      nextAvail,
       b.is_featured !== undefined ? (b.is_featured ? 1 : 0) : (existing.is_featured ? 1 : 0),
       b.is_published !== undefined ? (b.is_published ? 1 : 0) : (existing.is_published ? 1 : 0),
       featuredImage,
-      JSON.stringify(b.meta && typeof b.meta === 'object' ? b.meta : existing.meta),
+      JSON.stringify(nextMeta),
       existing.db_id
     );
 
@@ -1523,6 +1569,60 @@ router.put('/content', requireRole('super_admin', 'manager', 'editor'), (req, re
   res.json({ ok: true, content: getAllWebsiteContent() });
 });
 
+// ---- Custom CSS Management ----
+router.get('/custom-css', (req, res) => {
+  const content = getAllWebsiteContent();
+  const cfg = content.custom_css_settings || {};
+  res.json({
+    custom_css: {
+      css: String(cfg.css || ''),
+      enabled: Boolean(cfg.enabled),
+      updated_at: cfg.updated_at || '',
+      updated_by: cfg.updated_by || ''
+    }
+  });
+});
+
+router.put('/custom-css', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const b = req.body || {};
+  const existing = getAllWebsiteContent().custom_css_settings || {};
+  const nextCss = b.css !== undefined ? sanitizeCustomCss(b.css) : sanitizeCustomCss(existing.css || '');
+  const nextEnabled = b.enabled !== undefined ? Boolean(b.enabled) : Boolean(existing.enabled);
+  const saved = {
+    css: nextCss,
+    enabled: nextEnabled,
+    updated_at: new Date().toISOString(),
+    updated_by: req.admin?.email || req.admin?.name || 'Admin'
+  };
+  setWebsiteContent('custom_css_settings', saved);
+  logActivity({
+    admin: req.admin,
+    action: 'UPDATE_CUSTOM_CSS',
+    entityType: 'custom_css',
+    details: `Custom CSS ${saved.enabled ? 'enabled' : 'disabled'} (${saved.css.length} chars)`,
+    ip: req.ip
+  });
+  res.json({ ok: true, custom_css: saved });
+});
+
+router.delete('/custom-css', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const saved = {
+    css: '',
+    enabled: false,
+    updated_at: new Date().toISOString(),
+    updated_by: req.admin?.email || req.admin?.name || 'Admin'
+  };
+  setWebsiteContent('custom_css_settings', saved);
+  logActivity({
+    admin: req.admin,
+    action: 'CLEAR_CUSTOM_CSS',
+    entityType: 'custom_css',
+    details: 'Cleared Custom CSS settings',
+    ip: req.ip
+  });
+  res.json({ ok: true, custom_css: saved });
+});
+
 // ---- Menu Management ----
 router.get('/menus', (req, res) => {
   res.json({
@@ -1642,6 +1742,75 @@ router.delete('/menus/:id', requireRole('super_admin', 'manager'), (req, res) =>
   db.prepare('DELETE FROM nav_menus WHERE id = ?').run(id);
   logActivity({ admin: req.admin, action: 'DELETE_MENU', entityType: 'nav_menu', entityId: id, details: `Deleted menu "${existing.label}"`, ip: req.ip });
   res.json({ ok: true, menus: getNavMenus() });
+});
+
+// ---- Dynamic Button Link Management ----
+router.get('/button-links', (req, res) => {
+  res.json({ button_links: getButtonLinks({ enabledOnly: false }) });
+});
+
+router.post('/button-links', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const b = req.body || {};
+  const pageName = String(b.page_name || '').trim() || 'Home';
+  const buttonName = String(b.button_name || '').trim();
+  const buttonUrl = String(b.button_url || '#/').trim();
+  const linkTarget = b.link_target === '_blank' ? '_blank' : '_self';
+  const isEnabled = b.is_enabled === false ? 0 : 1;
+  if (!buttonName) return res.status(400).json({ error: 'Button name is required.' });
+  const rawKey = String(b.button_key || `${pageName}_${buttonName}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const buttonKey = rawKey || `btn_${Date.now()}`;
+  const exists = db.prepare('SELECT id FROM button_links WHERE button_key = ?').get(buttonKey);
+  const finalKey = exists ? `${buttonKey}_${Date.now().toString().slice(-4)}` : buttonKey;
+  const maxOrder = db.prepare('SELECT COALESCE(MAX(display_order), 0) AS m FROM button_links WHERE page_name = ?').get(pageName).m;
+
+  const info = db.prepare(`
+    INSERT INTO button_links (button_key, page_name, button_name, button_url, link_target, is_enabled, display_order, is_system)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+  `).run(finalKey, pageName, buttonName, buttonUrl, linkTarget, isEnabled, maxOrder + 1);
+
+  const created = db.prepare('SELECT * FROM button_links WHERE id = ?').get(Number(info.lastInsertRowid));
+  logActivity({ admin: req.admin, action: 'CREATE_BUTTON_LINK', entityType: 'button_link', entityId: created.id, details: `Added button "${buttonName}" on ${pageName}`, ip: req.ip });
+  res.status(201).json({ button_link: { ...created, is_enabled: !!created.is_enabled, is_system: !!created.is_system }, button_links: getButtonLinks() });
+});
+
+router.put('/button-links/:id', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM button_links WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Button link not found.' });
+
+  const b = req.body || {};
+  const pageName = String(b.page_name ?? existing.page_name).trim() || 'Home';
+  const buttonName = String(b.button_name ?? existing.button_name).trim();
+  const buttonUrl = b.button_url !== undefined ? String(b.button_url).trim() : existing.button_url;
+  const linkTarget = (b.link_target ?? existing.link_target) === '_blank' ? '_blank' : '_self';
+  const isEnabled = b.is_enabled !== undefined ? (b.is_enabled ? 1 : 0) : existing.is_enabled;
+  const displayOrder = b.display_order !== undefined && b.display_order !== '' ? Number(b.display_order) : existing.display_order;
+  if (!buttonName) return res.status(400).json({ error: 'Button name is required.' });
+
+  db.prepare(`
+    UPDATE button_links
+    SET page_name = ?, button_name = ?, button_url = ?, link_target = ?, is_enabled = ?, display_order = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(pageName, buttonName, buttonUrl, linkTarget, isEnabled, displayOrder, id);
+
+  const updated = db.prepare('SELECT * FROM button_links WHERE id = ?').get(id);
+  logActivity({ admin: req.admin, action: 'UPDATE_BUTTON_LINK', entityType: 'button_link', entityId: id, details: `Updated button "${buttonName}" (${buttonUrl || 'auto'})`, ip: req.ip });
+  res.json({ button_link: { ...updated, is_enabled: !!updated.is_enabled, is_system: !!updated.is_system }, button_links: getButtonLinks() });
+});
+
+router.delete('/button-links/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM button_links WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Button link not found.' });
+  if (existing.is_system) {
+    return res.status(400).json({ error: 'Built-in page buttons cannot be deleted. Use the Enable / Disable toggle instead.' });
+  }
+  db.prepare('DELETE FROM button_links WHERE id = ?').run(id);
+  logActivity({ admin: req.admin, action: 'DELETE_BUTTON_LINK', entityType: 'button_link', entityId: id, details: `Deleted custom button "${existing.button_name}"`, ip: req.ip });
+  res.json({ ok: true, button_links: getButtonLinks() });
 });
 
 // ---- Product Collections Management (Independent Many-to-Many) ----
@@ -2088,22 +2257,28 @@ router.post('/backup/restore', requireRole('super_admin'), (req, res) => {
 
 // ---- Media / Image Management ----
 router.get('/media', (req, res) => {
-  const where = [];
-  const params = [];
+  let files = cmsService.getAllMediaWithMetadata();
   if (req.query.folder && req.query.folder !== 'all') {
-    where.push('folder = ?');
-    params.push(sanitizeFolder(req.query.folder));
+    const f = sanitizeFolder(req.query.folder);
+    files = files.filter(x => x.folder === f);
+  }
+  if (req.query.page_group && req.query.page_group !== 'all') {
+    const pg = String(req.query.page_group).trim();
+    files = files.filter(x => (x.page_groups || []).includes(pg));
+  }
+  if (req.query.type && req.query.type !== 'all') {
+    const tp = String(req.query.type).toUpperCase();
+    files = files.filter(x => String(x.format || '').toUpperCase() === tp);
   }
   if (req.query.search) {
-    where.push('(original_name LIKE ? OR alt_text LIKE ? OR url LIKE ?)');
-    const q = `%${String(req.query.search).trim()}%`;
-    params.push(q, q, q);
+    const q = String(req.query.search).trim().toLowerCase();
+    files = files.filter(x =>
+      String(x.original_name || '').toLowerCase().includes(q) ||
+      String(x.url || '').toLowerCase().includes(q) ||
+      String(x.alt_text || '').toLowerCase().includes(q) ||
+      (x.usages || []).some(u => String(u.label || '').toLowerCase().includes(q))
+    );
   }
-  const files = db.prepare(`
-    SELECT * FROM media_files
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY is_builtin ASC, id DESC
-  `).all(...params);
   res.json({ files });
 });
 
@@ -2154,10 +2329,12 @@ router.put('/media/:id', requireRole('super_admin', 'manager', 'editor'), (req, 
 
     if (req.file) {
       const newUrl = `/uploads/${folder}/${req.file.filename}`;
-      // Remove old uploaded file from disk if it was not builtin
-      if (!existing.is_builtin && existing.url.startsWith('/uploads/')) {
+      // Archive existing uploaded file into uploads/_backups/ before replacing (never lose original)
+      let backupUrl = null;
+      if (existing.url.startsWith('/uploads/')) {
+        backupUrl = cmsService.archiveFileToBackup(existing.url);
         const oldDiskPath = path.join(UPLOAD_ROOT, existing.url.replace(/^\/uploads\//, ''));
-        if (fs.existsSync(oldDiskPath)) {
+        if (!existing.is_builtin && fs.existsSync(oldDiskPath)) {
           try { fs.unlinkSync(oldDiskPath); } catch (_) {}
         }
       }
@@ -2166,6 +2343,14 @@ router.put('/media/:id', requireRole('super_admin', 'manager', 'editor'), (req, 
         SET filename = ?, original_name = ?, url = ?, mime_type = ?, size_bytes = ?, folder = ?, alt_text = ?, is_builtin = 0
         WHERE id = ?
       `).run(req.file.filename, req.file.originalname, newUrl, req.file.mimetype, req.file.size, folder, altText, id);
+      logActivity({
+        admin: req.admin,
+        action: 'REPLACE_MEDIA',
+        entityType: 'media',
+        entityId: id,
+        details: `Replaced media #${id} (${existing.url} -> ${newUrl})${backupUrl ? `, backup saved at ${backupUrl}` : ''}`,
+        ip: req.ip
+      });
     } else {
       db.prepare(`UPDATE media_files SET folder = ?, alt_text = ? WHERE id = ?`).run(folder, altText, id);
     }
@@ -2181,13 +2366,22 @@ router.delete('/media/:id', requireRole('super_admin', 'manager'), (req, res) =>
   if (existing.is_builtin) {
     return res.status(400).json({ error: 'Built-in storefront theme assets cannot be deleted, only replaced.' });
   }
+  const usages = cmsService.findImageReferences(existing.url);
+  if (usages.length > 0) {
+    return res.status(409).json({
+      error: `Cannot delete image because it is currently used in ${usages.length} active place(s): ${usages.slice(0, 3).map(u => u.label).join(', ')}`,
+      usages
+    });
+  }
   if (existing.url.startsWith('/uploads/')) {
+    cmsService.archiveFileToBackup(existing.url);
     const diskPath = path.join(UPLOAD_ROOT, existing.url.replace(/^\/uploads\//, ''));
     if (fs.existsSync(diskPath)) {
       try { fs.unlinkSync(diskPath); } catch (_) {}
     }
   }
   db.prepare('DELETE FROM media_files WHERE id = ?').run(id);
+  logActivity({ admin: req.admin, action: 'DELETE_MEDIA', entityType: 'media', entityId: id, details: `Deleted unused media ${existing.url}`, ip: req.ip });
   res.json({ ok: true });
 });
 
@@ -2658,6 +2852,212 @@ router.post('/settings/test-email', requireRole('super_admin', 'manager'), async
 router.get('/email-logs', (req, res) => {
   const logs = db.prepare('SELECT * FROM email_logs ORDER BY id DESC LIMIT 100').all();
   res.json({ logs });
+});
+
+// ---- Visual Website Image, Content & Design CMS (Draft / Preview / Publish / Rollback) ----
+router.get('/cms', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(cmsService.getCmsState());
+  } catch (err) {
+    console.error('GET /cms error:', err);
+    res.status(500).json({ error: 'Failed to load CMS configuration.' });
+  }
+});
+
+router.put('/cms/draft', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  try {
+    const result = cmsService.saveCmsDraft(req.body || {}, req.admin);
+    res.json({
+      ...result,
+      detected_images: cmsService.detectAllWebsiteImages(result.draft)
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to save draft changes.' });
+  }
+});
+
+router.post('/cms/cancel-draft', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  try {
+    res.json(cmsService.cancelCmsDraft(req.admin));
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to discard draft.' });
+  }
+});
+
+router.post('/cms/publish', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  try {
+    const state = cmsService.publishCms(req.body?.summary, req.admin);
+    res.json(state);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to publish changes.' });
+  }
+});
+
+router.post('/cms/rollback/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    const state = cmsService.rollbackCmsVersion(req.params.id, req.admin);
+    res.json(state);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to restore previous published version.' });
+  }
+});
+
+router.post('/cms/reset', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  try {
+    const result = cmsService.resetCmsDraftToOriginal(req.body?.scope || 'all', req.body?.target_key || '', req.admin);
+    res.json({
+      ...result,
+      detected_images: cmsService.detectAllWebsiteImages(result.draft)
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to reset setting in draft.' });
+  }
+});
+
+router.get('/cms/preview-payload', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(getStorefrontPayload({ preview: true }));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load CMS preview payload.' });
+  }
+});
+
+router.get('/cms/fonts', (req, res) => {
+  res.json({ custom_fonts: cmsService.listCustomFonts() });
+});
+
+router.post('/cms/fonts/upload', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  fontUpload.single('file')(req, res, err => {
+    if (err) return res.status(400).json({ error: err.message || 'Font upload failed.' });
+    if (!req.file) return res.status(400).json({ error: 'Please select a WOFF, WOFF2, TTF, or OTF font file.' });
+    const fontName = String(req.body?.font_name || req.file.originalname.replace(/\.[^.]+$/, '')).trim();
+    const fontFamily = String(req.body?.font_family || fontName).replace(/["';{}]/g, '').trim() || 'CustomBrandFont';
+    const fontWeight = String(req.body?.font_weight || '400').trim() || '400';
+    const ext = path.extname(req.file.originalname).toLowerCase().replace('.', '');
+    const fmt = ext === 'ttf' ? 'truetype' : ext === 'otf' ? 'opentype' : ext;
+    const url = `/uploads/fonts/${req.file.filename}`;
+    const info = db.prepare(`
+      INSERT INTO custom_fonts (font_name, font_family, file_url, format, font_weight)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(fontName, fontFamily, url, fmt, fontWeight);
+    const font = db.prepare('SELECT * FROM custom_fonts WHERE id = ?').get(Number(info.lastInsertRowid));
+    logActivity({ admin: req.admin, action: 'UPLOAD_FONT', entityType: 'custom_font', entityId: font.id, details: `Uploaded custom font ${fontFamily}`, ip: req.ip });
+    res.status(201).json({ font, custom_fonts: cmsService.listCustomFonts() });
+  });
+});
+
+router.delete('/cms/fonts/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM custom_fonts WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Font not found.' });
+  if (existing.file_url && existing.file_url.startsWith('/uploads/fonts/')) {
+    const fp = path.join(UPLOAD_ROOT, existing.file_url.replace(/^\/uploads\//, ''));
+    if (fs.existsSync(fp)) {
+      try { fs.unlinkSync(fp); } catch (_) {}
+    }
+  }
+  db.prepare('DELETE FROM custom_fonts WHERE id = ?').run(id);
+  res.json({ ok: true, custom_fonts: cmsService.listCustomFonts() });
+});
+
+// ---- Plugin Management (WordPress-style Plugins + Functional Extensions) ----
+router.get('/plugins', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      plugins: pluginService.listInstalledPlugins(),
+      catalog: pluginService.listCatalogWithStatus({
+        search: req.query.search || '',
+        category: req.query.category || 'all'
+      }),
+      wp_bridge: pluginService.getWordPressBridgeStatus()
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load plugins.' });
+  }
+});
+
+router.post('/plugins/check-updates', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  try {
+    res.json(pluginService.checkPluginUpdates());
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to check plugin updates.' });
+  }
+});
+
+router.get('/plugins/wp-directory', async (req, res) => {
+  try {
+    const data = await pluginService.searchWordPressDirectory(req.query.search || '');
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'WordPress.org directory lookup unavailable right now.' });
+  }
+});
+
+router.post('/plugins/install', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    const plugin = pluginService.installPluginBySlug(req.body?.slug, req.admin, {
+      activate: Boolean(req.body?.activate)
+    });
+    res.status(201).json({ plugin });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Plugin installation failed.' });
+  }
+});
+
+router.post('/plugins/install-custom', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    const plugin = pluginService.installCustomPluginManifest(req.body?.manifest || req.body, req.admin);
+    res.status(201).json({ plugin });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Custom plugin installation failed.' });
+  }
+});
+
+router.post('/plugins/:id/activate', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    const plugin = pluginService.togglePluginActivation(req.params.id, true, req.admin);
+    res.json({ plugin });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to activate plugin.' });
+  }
+});
+
+router.post('/plugins/:id/deactivate', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    const plugin = pluginService.togglePluginActivation(req.params.id, false, req.admin);
+    res.json({ plugin });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to deactivate plugin.' });
+  }
+});
+
+router.post('/plugins/:id/update', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    const plugin = pluginService.updatePluginVersion(req.params.id, req.admin);
+    res.json({ plugin });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to update plugin.' });
+  }
+});
+
+router.put('/plugins/:id/config', requireRole('super_admin', 'manager', 'editor'), (req, res) => {
+  try {
+    const plugin = pluginService.updatePluginConfig(req.params.id, req.body?.config || {}, req.admin);
+    res.json({ plugin });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to update plugin configuration.' });
+  }
+});
+
+router.delete('/plugins/:id', requireRole('super_admin', 'manager'), (req, res) => {
+  try {
+    res.json(pluginService.deletePlugin(req.params.id, req.admin));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || 'Failed to remove plugin.' });
+  }
 });
 
 module.exports = router;

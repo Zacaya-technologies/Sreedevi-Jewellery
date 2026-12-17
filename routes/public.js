@@ -40,6 +40,7 @@ const {
   verifyCheckoutSignature,
   verifyWebhookSignature
 } = require('../services/razorpayService');
+const pluginService = require('../services/pluginService');
 
 const router = express.Router();
 
@@ -1128,6 +1129,16 @@ router.post('/webhooks/razorpay', (req, res) => {
   } catch (err) {
     console.error('Webhook processing error:', err);
     res.status(500).json({ error: 'Webhook error' });
+  }
+});
+
+// Safe read-only public endpoint for WordPress REST bridge plugin (never exposes WP credentials)
+router.get('/plugins/wp-posts', async (req, res) => {
+  try {
+    const data = await pluginService.fetchWordPressBridgePosts();
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: 'Failed to load WordPress content.' });
   }
 });
 

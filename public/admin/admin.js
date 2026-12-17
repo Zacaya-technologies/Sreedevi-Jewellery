@@ -26,10 +26,16 @@
     media: [],
     mediaFolder: 'all',
     mediaSearch: '',
+    mediaPageGroup: 'all',
+    mediaType: 'all',
+    cms: null,
+    pluginsData: null,
     enquiries: [],
     adminUsers: [],
     activityLogs: [],
     menus: [],
+    buttonLinks: [],
+    buttonLinkFilter: { page: 'all', search: '' },
     pages: [],
     editingPage: null,
     selectedProducts: new Set(),
@@ -39,6 +45,7 @@
     reports: null,
     reportFilters: { from: '', to: '', group_by: 'daily', subtab: 'sales' },
     settings: { store_settings: {}, email_settings: {} },
+    customCss: { css: '', enabled: false, updated_at: '', updated_by: '' },
     emailLogs: [],
     loading: false
   };
@@ -195,6 +202,106 @@
     renderPicker(pickerWindow.querySelector('#mp-body'));
   }
 
+  // ---- Visual Lucide Icon Library Helpers & Picker Modal ----
+  function renderLucidePreview(iconName, size = 18) {
+    const lib = window.SDJ_LUCIDE;
+    if (!lib || !iconName) return '';
+    return lib.renderSvg(iconName, { size, style: 'flex:none;vertical-align:middle' });
+  }
+
+  function lucideIconBadgeHtml(iconName) {
+    if (!iconName) return '<span class="badge" style="background:#f3ede4;color:#7d6a72">No Icon</span>';
+    const lib = window.SDJ_LUCIDE;
+    const resolved = lib ? lib.resolveKey(iconName) : iconName;
+    const svg = renderLucidePreview(iconName, 15);
+    return `<span class="badge b-gold" style="display:inline-flex;align-items:center;gap:5px">${svg}<span>${esc(resolved || iconName)}</span></span>`;
+  }
+
+  function openLucideIconPicker(currentIcon, onSelect) {
+    const lib = window.SDJ_LUCIDE;
+    if (!lib) return toast('Lucide icon library failed to load', true);
+    let selected = lib.resolveKey(currentIcon) || '';
+    let search = '';
+    let activeCat = 'All';
+
+    const pickerWindow = document.createElement('div');
+    pickerWindow.className = 'modal-bg';
+    pickerWindow.style.zIndex = '140';
+    pickerWindow.innerHTML = `
+      <div class="modal-card" style="max-width:780px">
+        <div class="modal-head">
+          <h3>Select Menu Icon (Lucide Library)</h3>
+          <button type="button" class="modal-close">&times;</button>
+        </div>
+        <div class="modal-body" id="ip-body"></div>
+      </div>
+    `;
+    modalRoot.appendChild(pickerWindow);
+    const closePicker = () => pickerWindow.remove();
+    pickerWindow.querySelector('.modal-close').onclick = closePicker;
+    pickerWindow.onclick = e => { if (e.target === pickerWindow) closePicker(); };
+
+    const bodyEl = pickerWindow.querySelector('#ip-body');
+    const renderBody = () => {
+      const items = lib.listByCategory(search, activeCat);
+      const selMeta = selected && lib.ICONS[selected] ? lib.ICONS[selected] : null;
+      bodyEl.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#fbf4ea;border:1px solid #ecd9b6;border-radius:10px;margin-bottom:12px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <div style="width:40px;height:40px;border-radius:10px;background:#3b0021;color:#e2b566;display:grid;place-items:center">
+              ${selected ? renderLucidePreview(selected, 22) : '<span style="font-size:11px;opacity:.7">None</span>'}
+            </div>
+            <div>
+              <div style="font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em">Live Icon Preview</div>
+              <b>${selMeta ? `${esc(selMeta.label)} (${esc(selected)})` : 'No Icon Selected'}</b>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-outline" id="ip-none">No Icon / Remove</button>
+            <button type="button" class="btn btn-sm btn-plum" id="ip-apply">Use Selected Icon</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <input type="text" id="ip-search" value="${esc(search)}" placeholder="Search icons by name (e.g. gem, crown, heart, home, gift)..." style="flex:1;min-width:220px">
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+          ${['All', ...lib.CATEGORIES].map(cat => `
+            <button type="button" class="btn btn-sm ${activeCat === cat ? 'btn-plum' : 'btn-outline'} ip-cat" data-cat="${esc(cat)}">${esc(cat)}</button>
+          `).join('')}
+        </div>
+        <div id="ip-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:8px;max-height:44vh;overflow:auto;padding:2px">
+          ${items.length ? items.map(ic => `
+            <button type="button" class="ip-card ${selected === ic.key ? 'active' : ''}" data-key="${esc(ic.key)}" style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 8px;border:1.5px solid ${selected === ic.key ? '#3b0021' : '#e8dccb'};background:${selected === ic.key ? '#fbf4ea' : '#fff'};border-radius:10px;cursor:pointer;text-align:center;color:#3b0021">
+              <span style="width:32px;height:32px;border-radius:8px;background:#f8ebd0;color:#7a1b45;display:grid;place-items:center">
+                ${lib.renderSvg(ic.key, { size: 19 })}
+              </span>
+              <span style="font-size:11.5px;font-weight:500;line-height:1.25">${esc(ic.label)}</span>
+              <small style="font-size:10px;color:#7d6a72">${esc(ic.key)}</small>
+            </button>
+          `).join('') : '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--mut)">No Lucide icons match your search.</div>'}
+        </div>
+      `;
+      const sInp = bodyEl.querySelector('#ip-search');
+      sInp.oninput = e => {
+        search = e.target.value;
+        renderBody();
+        const nextInp = bodyEl.querySelector('#ip-search');
+        nextInp.focus();
+        nextInp.setSelectionRange(search.length, search.length);
+      };
+      bodyEl.querySelectorAll('.ip-cat').forEach(btn => {
+        btn.onclick = () => { activeCat = btn.dataset.cat; renderBody(); };
+      });
+      bodyEl.querySelectorAll('.ip-card').forEach(card => {
+        card.onclick = () => { selected = card.dataset.key; renderBody(); };
+        card.ondblclick = () => { selected = card.dataset.key; closePicker(); onSelect(selected); };
+      });
+      bodyEl.querySelector('#ip-none').onclick = () => { closePicker(); onSelect(''); };
+      bodyEl.querySelector('#ip-apply').onclick = () => { closePicker(); onSelect(selected); };
+    };
+    renderBody();
+  }
+
   // ---- Icons ----
   const icons = {
     overview: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
@@ -219,6 +326,8 @@
     coupons: '<svg viewBox="0 0 24 24"><path d="M20 12V7H4v5a2 2 0 1 1 0 4v5h16v-5a2 2 0 1 1 0-4z"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
     showrooms: '<svg viewBox="0 0 24 24"><path d="M12 21s-6-5.6-6-10a6 6 0 1 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
     reports: '<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>',
+    buttonLinks: '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    customCss: '<svg viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3"/><path d="M16 9l4 3-4 3"/><path d="M13 6l-2 12"/></svg>',
     settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
   };
 
@@ -268,9 +377,15 @@
       } else if (tab === 'media') {
         const q = new URLSearchParams();
         if (state.mediaFolder && state.mediaFolder !== 'all') q.set('folder', state.mediaFolder);
+        if (state.mediaPageGroup && state.mediaPageGroup !== 'all') q.set('page_group', state.mediaPageGroup);
+        if (state.mediaType && state.mediaType !== 'all') q.set('type', state.mediaType);
         if (state.mediaSearch) q.set('search', state.mediaSearch);
         const res = await api('/api/admin/media?' + q.toString());
         state.media = res.files;
+      } else if (tab === 'designManager') {
+        state.cms = await api('/api/admin/cms');
+      } else if (tab === 'plugins') {
+        state.pluginsData = await api('/api/admin/plugins');
       } else if (tab === 'enquiries') {
         const res = await api('/api/admin/enquiries');
         state.enquiries = res.enquiries;
@@ -282,6 +397,17 @@
           api('/api/admin/curated-collections')
         ]);
         state.menus = mRes.menus;
+        state.categories = cRes.categories;
+        state.pages = pRes.pages;
+        state.curatedCollections = ccRes.collections;
+      } else if (tab === 'buttonLinks') {
+        const [bRes, cRes, pRes, ccRes] = await Promise.all([
+          api('/api/admin/button-links'),
+          api('/api/admin/categories'),
+          api('/api/admin/pages'),
+          api('/api/admin/curated-collections')
+        ]);
+        state.buttonLinks = bRes.button_links || [];
         state.categories = cRes.categories;
         state.pages = pRes.pages;
         state.curatedCollections = ccRes.collections;
@@ -310,6 +436,9 @@
       } else if (tab === 'contacts' || tab === 'headerFooter' || tab === 'appearance') {
         const res = await api('/api/admin/content');
         state.content = res.content;
+      } else if (tab === 'customCss') {
+        const res = await api('/api/admin/custom-css');
+        state.customCss = res.custom_css || { css: '', enabled: false, updated_at: '', updated_by: '' };
       } else if (tab === 'seo') {
         const [cRes, pRes, mRes] = await Promise.all([api('/api/admin/content'), api('/api/admin/pages'), api('/api/admin/media')]);
         state.content = cRes.content;
@@ -681,6 +810,13 @@
           <input name="purity" type="text" value="${esc(p.purity)}" placeholder="916 (22K) BIS Hallmarked">
         </div>
         <div class="field">
+          <label>Style (Admin Managed · Hidden on Frontend)</label>
+          <input name="style" type="text" list="style-list" value="${esc(p.style || p.meta?.style || '')}" placeholder="e.g. Mugappu Chain, Traditional, Bridal...">
+          <datalist id="style-list">
+            <option value="Mugappu Chain"><option value="Traditional"><option value="Bridal"><option value="Temple"><option value="Daily Wear"><option value="Contemporary"><option value="Antique">
+          </datalist>
+        </div>
+        <div class="field">
           <label>Pricing Mode</label>
           <select name="pricing_mode" id="pf-pricing-mode">
             <option value="manual" ${p.pricing_mode !== 'auto' ? 'selected' : ''}>Manual Fixed Price (Protected from Rate Changes)</option>
@@ -734,6 +870,12 @@
         <div class="field">
           <label>Stock Quantity</label>
           <input name="stock_qty" type="number" min="0" step="1" value="${Number(p.stock_qty ?? 10)}">
+        </div>
+        <div class="field">
+          <label>Availability / In Stock (Admin Managed · Hidden on Frontend)</label>
+          <select name="availability">
+            ${['In Stock', 'Out of Stock'].map(av => `<option value="${av}" ${(p.availability || p.meta?.availability || (Number(p.stock_qty ?? 10) > 0 ? 'In Stock' : 'Out of Stock')) === av ? 'selected' : ''}>${av}</option>`).join('')}
+          </select>
         </div>
         <div class="field">
           <label>Low Stock Alert Threshold</label>
@@ -851,6 +993,8 @@
             discount_amount: Number(f.discount_amount.value || 0),
             gst_pct: Number(f.gst_pct.value || 3),
             stock_qty: Number(f.stock_qty.value || 0),
+            style: f.style.value.trim(),
+            availability: f.availability.value,
             low_stock_threshold: Number(f.low_stock_threshold.value || 2),
             variants: parsedVariants,
             description: f.description.value,
@@ -906,6 +1050,18 @@
           <input name="stock_qty" type="number" min="0" step="1" placeholder="Leave blank for no change">
         </div>
         <div class="field">
+          <label>Set Availability</label>
+          <select name="availability">
+            <option value="">— No Change —</option>
+            <option value="In Stock">In Stock</option>
+            <option value="Out of Stock">Out of Stock</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Set Style</label>
+          <input name="style" type="text" placeholder="Leave blank for no change">
+        </div>
+        <div class="field">
           <label>Active / Published Status</label>
           <select name="is_published">
             <option value="">— No Change —</option>
@@ -941,6 +1097,8 @@
               price: f.price.value,
               mrp: f.mrp.value,
               stock_qty: f.stock_qty.value,
+              availability: f.availability.value,
+              style: f.style.value.trim(),
               is_published: f.is_published.value,
               is_featured: f.is_featured.value
             }
@@ -2501,29 +2659,46 @@
           </div>
 
           <div class="toolbar">
-            <input class="grow" id="mf-search" type="text" placeholder="Search filename or alt text..." value="${esc(state.mediaSearch)}">
+            <input class="grow" id="mf-search" type="text" placeholder="Search filename, URL, alt text, or usage..." value="${esc(state.mediaSearch)}">
             <select id="mf-folder">
               <option value="all" ${state.mediaFolder === 'all' ? 'selected' : ''}>All Folders</option>
               <option value="products" ${state.mediaFolder === 'products' ? 'selected' : ''}>Products</option>
               <option value="categories" ${state.mediaFolder === 'categories' ? 'selected' : ''}>Categories</option>
               <option value="banners" ${state.mediaFolder === 'banners' ? 'selected' : ''}>Banners</option>
               <option value="content" ${state.mediaFolder === 'content' ? 'selected' : ''}>Content</option>
+              <option value="design" ${state.mediaFolder === 'design' ? 'selected' : ''}>Design / CMS</option>
               <option value="general" ${state.mediaFolder === 'general' ? 'selected' : ''}>General</option>
+            </select>
+            <select id="mf-pg">
+              <option value="all">All Website Pages</option>
+              ${['Home Page', 'About Us Page', 'All Product Categories', 'Individual Product Pages', 'Collections Pages', 'Contact Us Page', 'Other Existing Website Pages', 'Header', 'Footer – Images Only'].map(pg => `<option value="${esc(pg)}" ${state.mediaPageGroup === pg ? 'selected' : ''}>${esc(pg)}</option>`).join('')}
+            </select>
+            <select id="mf-type">
+              <option value="all">All Types</option>
+              ${['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF', 'SVG'].map(t => `<option value="${t}" ${state.mediaType === t ? 'selected' : ''}>${t}</option>`).join('')}
             </select>
             <button class="btn btn-plum btn-sm" id="mf-apply">Filter</button>
           </div>
 
           <div class="media-grid">
-            ${state.media.map(f => `
+            ${state.media.map(f => {
+              const dims = f.width && f.height ? `${f.width}×${f.height}` : (f.format || '');
+              const usageTip = (f.usages || []).map(u => u.label).join('\n');
+              return `
               <div class="media-card">
                 <div class="media-thumb preview-media" data-id="${f.id}">
                   <img src="${esc(imgSrc(f.url))}" alt="${esc(f.alt_text)}" loading="lazy">
                 </div>
                 <div class="media-meta">
                   <b title="${esc(f.original_name)}">${esc(f.original_name)}</b>
-                  <div style="display:flex;justify-content:space-between;align-items:center">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
                     <span class="badge b-plum">${esc(f.folder)}</span>
-                    <span style="font-size:11.5px;color:var(--mut)">${Math.round((f.size_bytes || 0) / 1024)} KB</span>
+                    <span style="font-size:11px;color:var(--mut)">${dims ? esc(dims) + ' · ' : ''}${Math.round((f.size_bytes || 0) / 1024)} KB</span>
+                  </div>
+                  <div style="font-size:11px;margin:4px 0" title="${esc(usageTip)}">
+                    ${f.in_use
+                      ? `<span class="badge b-ok">Used in ${f.usage_count} place${f.usage_count > 1 ? 's' : ''}</span>`
+                      : `<span class="badge" style="background:#f5efe6;color:#7d6a72">Unused</span>`}
                   </div>
                   <div class="media-btns">
                     <button class="btn btn-sm btn-outline copy-url" data-url="${esc(f.url)}">Copy URL</button>
@@ -2532,7 +2707,8 @@
                   </div>
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         </div>
       </div>
@@ -2567,10 +2743,14 @@
     const apply = () => {
       state.mediaSearch = document.getElementById('mf-search').value.trim();
       state.mediaFolder = document.getElementById('mf-folder').value;
+      state.mediaPageGroup = document.getElementById('mf-pg').value;
+      state.mediaType = document.getElementById('mf-type').value;
       loadTabData('media');
     };
     document.getElementById('mf-apply').onclick = apply;
     document.getElementById('mf-folder').onchange = apply;
+    document.getElementById('mf-pg').onchange = apply;
+    document.getElementById('mf-type').onchange = apply;
 
     root.querySelectorAll('.copy-url').forEach(b => {
       b.onclick = () => {
@@ -2583,10 +2763,18 @@
       el.onclick = () => {
         const f = state.media.find(x => x.id === Number(el.dataset.id));
         if (!f) return;
+        const usageHtml = (f.usages || []).length
+          ? `<ul style="margin:6px 0 0 18px;font-size:13px">${f.usages.map(u => `<li>${esc(u.label)}</li>`).join('')}</ul>`
+          : '<span style="color:var(--mut);font-size:13px">Not currently referenced on any active page or product.</span>';
         openModal(f.original_name, `
-          <img src="${esc(imgSrc(f.url))}" style="max-height:60vh;margin:0 auto 14px;border-radius:8px">
+          <img src="${esc(imgSrc(f.url))}" style="max-height:55vh;margin:0 auto 14px;border-radius:8px">
           <p><b>URL:</b> <code>${esc(f.url)}</code></p>
-          <p><b>Folder:</b> ${esc(f.folder)} &nbsp;|&nbsp; <b>Type:</b> ${esc(f.mime_type)} &nbsp;|&nbsp; <b>Size:</b> ${Math.round(f.size_bytes / 1024)} KB</p>
+          <p><b>Folder:</b> ${esc(f.folder)} &nbsp;|&nbsp; <b>Format:</b> ${esc(f.format || f.mime_type)} &nbsp;|&nbsp; <b>Dimensions:</b> ${f.width && f.height ? `${f.width} × ${f.height} px` : '—'} &nbsp;|&nbsp; <b>Size:</b> ${Math.round((f.size_bytes || 0) / 1024)} KB</p>
+          <p style="margin-top:6px"><b>Uploaded:</b> ${fmtDate(f.created_at)}</p>
+          <div style="margin-top:10px;padding:10px;background:#fbf4ea;border-radius:8px">
+            <b>Where This Image Is Used (${f.usage_count || 0}):</b>
+            ${usageHtml}
+          </div>
         `);
       };
     });
@@ -2940,11 +3128,18 @@
           <label>Dropdown Group Title (optional)</label>
           <input name="group_title" type="text" value="${esc(m.group_title)}" placeholder="e.g. Earrings, Collections">
         </div>
-        <div class="field">
-          <label>Mega Menu Icon (optional)</label>
-          <select name="icon">
-            ${MENU_ICONS.map(([val, lbl]) => `<option value="${esc(val)}" ${(m.icon || '') === val ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
-          </select>
+        <div class="field full">
+          <label>Menu Icon (Lucide Icon Library)</label>
+          <input type="hidden" name="icon" id="mf-icon-val" value="${esc(m.icon || '')}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px">
+            <div id="mf-icon-preview" style="display:flex;align-items:center;gap:10px">
+              ${lucideIconBadgeHtml(m.icon || '')}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm btn-plum" id="mf-pick-icon">${m.icon ? 'Change Icon' : 'Select Icon'}</button>
+              <button type="button" class="btn btn-sm btn-outline" id="mf-clear-icon" ${m.icon ? '' : 'style="display:none"'}>Remove Icon / No Icon</button>
+            </div>
+          </div>
         </div>
         <div class="field">
           <label>Display Order</label>
@@ -2965,6 +3160,18 @@
       body.querySelector('#mf-qpick').onchange = e => {
         if (e.target.value) body.querySelector('#mf-url').value = e.target.value;
       };
+      const iconInput = body.querySelector('#mf-icon-val');
+      const iconPrev = body.querySelector('#mf-icon-preview');
+      const pickBtn = body.querySelector('#mf-pick-icon');
+      const clrBtn = body.querySelector('#mf-clear-icon');
+      const refreshIconUi = val => {
+        iconInput.value = val || '';
+        iconPrev.innerHTML = lucideIconBadgeHtml(val || '');
+        pickBtn.textContent = val ? 'Change Icon' : 'Select Icon';
+        clrBtn.style.display = val ? 'inline-flex' : 'none';
+      };
+      pickBtn.onclick = () => openLucideIconPicker(iconInput.value, refreshIconUi);
+      clrBtn.onclick = () => refreshIconUi('');
       body.querySelector('#mf-cancel').onclick = closeModal;
       body.querySelector('#menu-form').onsubmit = async e => {
         e.preventDefault();
@@ -2993,10 +3200,11 @@
 
   function renderMenus() {
     const totalCount = state.menus.reduce((acc, m) => acc + 1 + (m.children || []).reduce((a2, c) => a2 + 1 + (c.children || []).length, 0), 0);
+
     return `
       <div class="panel">
         <div class="panel-head">
-          <h2>Website Navigation Menus (${state.menus.length} Main &middot; ${totalCount} Total Items)</h2>
+          <h2>Header &amp; Mobile Navigation Menus (${state.menus.length} Main &middot; ${totalCount} Total Items)</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-plum btn-sm" id="btn-add-menu">+ Add Main Menu</button>
             <button class="btn btn-gold btn-sm" id="btn-add-dropdown">+ Add Dropdown Menu</button>
@@ -3005,7 +3213,7 @@
         </div>
         <div class="panel-body">
           <div class="notice-gold">
-            Drag and drop any Main Menu card, Dropdown group, or Submenu row to reorder, or edit labels, URLs, icons, and visibility. All existing mega menus, dropdown groups, and submenu links are preserved and editable here.
+            Drag and drop any Main Menu card, Dropdown group, or Submenu row to reorder. Use <b>Select / Change Icon</b> on any item (Header Main Menu, Header Dropdown Menu, or Mobile Navigation Menu) to choose from the Lucide Icon Library with live preview or set <b>No Icon</b>.
           </div>
           <div id="menu-root-list">
             ${state.menus.map((m, idx) => `
@@ -3016,7 +3224,11 @@
                     <button class="btn btn-sm btn-outline mv-menu" data-i="${idx}" data-d="-1" ${idx === 0 ? 'disabled' : ''}>&uarr;</button>
                     <button class="btn btn-sm btn-outline mv-menu" data-i="${idx}" data-d="1" ${idx === state.menus.length - 1 ? 'disabled' : ''}>&darr;</button>
                     <div>
-                      <b>#${m.display_order} &middot; ${esc(m.label)}</b>
+                      <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                        ${m.icon ? renderLucidePreview(m.icon, 16) : ''}
+                        <b>#${m.display_order} &middot; ${esc(m.label)}</b>
+                        ${lucideIconBadgeHtml(m.icon || '')}
+                      </span>
                       <span class="badge ${m.is_visible ? 'b-ok' : 'b-err'}" style="margin-left:6px">${m.is_visible ? 'Visible' : 'Hidden'}</span>
                       ${m.menu_type !== 'link' ? `<span class="badge b-gold" style="margin-left:4px">${esc(m.menu_type)}</span>` : ''}
                       <span class="badge b-plum" style="margin-left:4px">${(m.children || []).length} dropdown(s)</span>
@@ -3024,6 +3236,8 @@
                     </div>
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button class="btn btn-sm btn-outline pick-menu-icon" data-id="${m.id}">${m.icon ? 'Change Icon' : 'Select Icon'}</button>
+                    ${m.icon ? `<button class="btn btn-sm btn-outline clear-menu-icon" data-id="${m.id}">Remove Icon</button>` : ''}
                     <button class="btn btn-sm btn-outline toggle-menu-vis" data-id="${m.id}">${m.is_visible ? 'Hide' : 'Show'}</button>
                     <button class="btn btn-sm btn-outline add-sub-menu" data-pid="${m.id}">+ Dropdown Item</button>
                     <button class="btn btn-sm btn-plum edit-menu" data-id="${m.id}">Edit</button>
@@ -3038,7 +3252,10 @@
                           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                             <span title="Drag to reorder" style="cursor:grab;color:var(--gold)">&#9776;</span>
                             <div>
-                              <b>#${ch.display_order} &middot; ${esc(ch.label)}</b>
+                              <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                <b>#${ch.display_order} &middot; ${esc(ch.label)}</b>
+                                ${lucideIconBadgeHtml(ch.icon || '')}
+                              </span>
                               <small style="color:var(--mut)"> &middot; Parent: ${esc(m.label)} &middot; ${esc(ch.url)}</small>
                               <span class="badge ${ch.is_visible ? 'b-ok' : 'b-err'}">${ch.is_visible ? 'Visible' : 'Hidden'}</span>
                             </div>
@@ -3046,6 +3263,8 @@
                           <div style="display:flex;gap:5px;flex-wrap:wrap">
                             <button class="btn btn-sm btn-outline mv-sub" data-p="${idx}" data-i="${cidx}" data-d="-1" ${cidx === 0 ? 'disabled' : ''}>&uarr;</button>
                             <button class="btn btn-sm btn-outline mv-sub" data-p="${idx}" data-i="${cidx}" data-d="1" ${cidx === m.children.length - 1 ? 'disabled' : ''}>&darr;</button>
+                            <button class="btn btn-sm btn-outline pick-menu-icon" data-id="${ch.id}">${ch.icon ? 'Change Icon' : 'Select Icon'}</button>
+                            ${ch.icon ? `<button class="btn btn-sm btn-outline clear-menu-icon" data-id="${ch.id}">Remove Icon</button>` : ''}
                             <button class="btn btn-sm btn-outline toggle-menu-vis" data-id="${ch.id}">${ch.is_visible ? 'Hide' : 'Show'}</button>
                             <button class="btn btn-sm btn-outline add-sub-menu" data-pid="${ch.id}">+ Submenu</button>
                             <button class="btn btn-sm btn-plum edit-menu" data-id="${ch.id}">Edit</button>
@@ -3059,13 +3278,15 @@
                                 <div>
                                   <span title="Drag to reorder" style="cursor:grab;color:var(--gold);margin-right:6px">&#9776;</span>
                                   <span><b>#${gch.display_order}</b> &#8627; ${esc(gch.label)}</span>
-                                  ${gch.icon ? `<span class="badge b-gold" style="margin-left:4px">${esc(gch.icon)}</span>` : ''}
+                                  ${lucideIconBadgeHtml(gch.icon || '')}
                                   <small style="color:var(--mut)"> (${esc(gch.url)})</small>
                                   <span class="badge ${gch.is_visible ? 'b-ok' : 'b-err'}">${gch.is_visible ? 'Visible' : 'Hidden'}</span>
                                 </div>
                                 <div style="display:flex;gap:5px;flex-wrap:wrap">
                                   <button class="btn btn-sm btn-outline mv-gsub" data-p="${idx}" data-c="${cidx}" data-i="${gidx}" data-d="-1" ${gidx === 0 ? 'disabled' : ''}>&uarr;</button>
                                   <button class="btn btn-sm btn-outline mv-gsub" data-p="${idx}" data-c="${cidx}" data-i="${gidx}" data-d="1" ${gidx === (ch.children || []).length - 1 ? 'disabled' : ''}>&darr;</button>
+                                  <button class="btn btn-sm btn-outline pick-menu-icon" data-id="${gch.id}">${gch.icon ? 'Change Icon' : 'Icon'}</button>
+                                  ${gch.icon ? `<button class="btn btn-sm btn-outline clear-menu-icon" data-id="${gch.id}">&times; Icon</button>` : ''}
                                   <button class="btn btn-sm btn-outline toggle-menu-vis" data-id="${gch.id}">${gch.is_visible ? 'Hide' : 'Show'}</button>
                                   <button class="btn btn-sm btn-plum edit-menu" data-id="${gch.id}">Edit</button>
                                   <button class="btn btn-sm btn-danger del-menu" data-id="${gch.id}">Delete</button>
@@ -3122,6 +3343,30 @@
       b.onclick = () => {
         const m = findMenuById(Number(b.dataset.id));
         if (m) openMenuModal(m);
+      };
+    });
+    root.querySelectorAll('.pick-menu-icon').forEach(b => {
+      b.onclick = () => {
+        const m = findMenuById(Number(b.dataset.id));
+        if (!m) return;
+        openLucideIconPicker(m.icon || '', async nextIcon => {
+          try {
+            await api(`/api/admin/menus/${m.id}`, { method: 'PUT', body: { icon: nextIcon } });
+            toast(nextIcon ? `Icon "${nextIcon}" assigned to "${m.label}"` : `Icon removed from "${m.label}"`);
+            await loadTabData('menus');
+          } catch (err) { toast(err.message, true); }
+        });
+      };
+    });
+    root.querySelectorAll('.clear-menu-icon').forEach(b => {
+      b.onclick = async () => {
+        const m = findMenuById(Number(b.dataset.id));
+        if (!m) return;
+        try {
+          await api(`/api/admin/menus/${m.id}`, { method: 'PUT', body: { icon: '' } });
+          toast(`Icon removed from "${m.label}"`);
+          await loadTabData('menus');
+        } catch (err) { toast(err.message, true); }
       };
     });
     root.querySelectorAll('.del-menu').forEach(b => {
@@ -3432,6 +3677,7 @@
                 <label><input type="checkbox" id="hf-fsoc" ${fc.show_social !== false ? 'checked' : ''}> Show Social Links</label>
                 <label><input type="checkbox" id="hf-fcon" ${fc.show_contact !== false ? 'checked' : ''}> Show Visit Us Contact Column</label>
               </div>
+              <small style="color:var(--mut);display:block;margin-top:6px">Footer Divider Animation is stopped globally (static gold divider preserved across desktop, tablet &amp; mobile).</small>
             </div>
             <div class="field full">
               ${secs.map((sec, i) => `
@@ -3526,7 +3772,8 @@
         bg_color: document.getElementById('hf-fbg').value,
         text_color: document.getElementById('hf-ftxt').value,
         show_social: document.getElementById('hf-fsoc').checked,
-        show_contact: document.getElementById('hf-fcon').checked
+        show_contact: document.getElementById('hf-fcon').checked,
+        divider_animation: false
       };
       try {
         const res = await api('/api/admin/content', {
@@ -3545,6 +3792,373 @@
         toast('Header & Footer saved & synced');
         render();
       } catch (err) { toast(err.message, true); }
+    };
+  }
+
+  // ---- Dynamic Button Link Management ----
+  function renderButtonLinks() {
+    const pages = ['all', ...new Set(state.buttonLinks.map(b => b.page_name))];
+    const q = (state.buttonLinkFilter.search || '').trim().toLowerCase();
+    const filtered = state.buttonLinks.filter(b => {
+      if (state.buttonLinkFilter.page !== 'all' && b.page_name !== state.buttonLinkFilter.page) return false;
+      if (q && !`${b.page_name} ${b.button_name} ${b.button_url} ${b.button_key}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Dynamic Button Link Management (${filtered.length} / ${state.buttonLinks.length})</h3>
+          <button class="btn btn-plum btn-sm" id="btn-add-button-link">+ Add Button Link</button>
+        </div>
+        <div class="panel-body">
+          <div class="notice-gold">
+            Manage button URLs, link targets (Same Tab / New Tab), and Enable/Disable visibility across About Us (Gold, Silver, Mugappu Chain, Customized Jewellery), Home, Global CTA, Product Pages, and custom/future pages. Changes sync immediately to the live website.
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+            <select id="bl-filter-page" style="max-width:240px">
+              ${pages.map(pg => `<option value="${esc(pg)}" ${state.buttonLinkFilter.page === pg ? 'selected' : ''}>${pg === 'all' ? 'All Pages' : esc(pg)}</option>`).join('')}
+            </select>
+            <input id="bl-filter-search" type="text" value="${esc(state.buttonLinkFilter.search)}" placeholder="Search by page, button name or URL..." style="flex:1;min-width:220px">
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Page Name</th>
+                  <th>Button Name</th>
+                  <th>Button URL</th>
+                  <th>Target</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.length ? filtered.map(b => `
+                  <tr>
+                    <td><span class="badge b-plum">${esc(b.page_name)}</span></td>
+                    <td>
+                      <b>${esc(b.button_name)}</b>
+                      <div style="font-size:11.5px;color:var(--mut)">Key: <code>${esc(b.button_key)}</code></div>
+                    </td>
+                    <td style="max-width:340px;word-break:break-all;font-size:12.5px">
+                      ${b.button_url ? `<a href="${esc(b.button_url)}" target="_blank" rel="noopener" style="color:var(--wine)">${esc(b.button_url)}</a>` : '<span style="color:var(--mut)">Auto (Primary WhatsApp Number)</span>'}
+                    </td>
+                    <td>${b.link_target === '_blank' ? '<span class="badge b-gold">New Tab</span>' : '<span class="badge">Same Tab</span>'}</td>
+                    <td>
+                      <button type="button" class="btn btn-sm ${b.is_enabled ? 'btn-gold' : 'btn-outline'} toggle-bl-enable" data-id="${b.id}">
+                        ${b.is_enabled ? 'Enabled' : 'Disabled'}
+                      </button>
+                    </td>
+                    <td>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-sm btn-plum edit-bl" data-id="${b.id}">Edit</button>
+                        ${!b.is_system ? `<button type="button" class="btn btn-sm btn-danger del-bl" data-id="${b.id}">Delete</button>` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--mut);padding:20px">No button links match your filter.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openButtonLinkModal(btnObj = null) {
+    const b = btnObj || { page_name: 'About Us', button_name: '', button_key: '', button_url: '#/', link_target: '_self', is_enabled: true };
+    const quickRoutes = [
+      ['Home Page (#/)', '#/'],
+      ['About Us (#/about)', '#/about'],
+      ['Shop All Jewellery (#/shop/)', '#/shop/'],
+      ['Contact Us (#/contact)', '#/contact'],
+      ['Collections Page (#/collections)', '#/collections'],
+      ...state.categories.map(c => [`Category: ${c.name}`, `#/shop/${encodeURIComponent(c.name)}`]),
+      ...(state.curatedCollections || []).map(cc => [`Collection: ${cc.name}`, `#/collection/${encodeURIComponent(cc.slug)}`]),
+      ...(state.pages || []).map(p => [`Custom Page: ${p.title}`, `#/page/${encodeURIComponent(p.slug)}`])
+    ];
+    const pageSuggestions = [...new Set(['About Us', 'Home', 'Global CTA', 'Product Page', 'Collections', ...(state.pages || []).map(p => p.title), ...state.buttonLinks.map(x => x.page_name)])];
+
+    openModal(btnObj ? `Edit Button Link: ${b.button_name}` : 'Add New Button Link', `
+      <form id="bl-form" class="form-grid">
+        <div class="field">
+          <label>Page Name *</label>
+          <input name="page_name" list="bl-pages-list" type="text" value="${esc(b.page_name)}" required placeholder="e.g. About Us, Home, Bridal Page">
+          <datalist id="bl-pages-list">${pageSuggestions.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+        </div>
+        <div class="field">
+          <label>Button Name *</label>
+          <input name="button_name" type="text" value="${esc(b.button_name)}" required placeholder="e.g. Explore Gold">
+        </div>
+        <div class="field full">
+          <label>Button Key ${b.is_system ? '(Built-in Storefront Binding — Read Only)' : '(Unique Key for Future Pages)'}</label>
+          <input name="button_key" type="text" value="${esc(b.button_key)}" ${btnObj ? 'readonly style="background:#f3ede4"' : ''} placeholder="Auto-generated if left blank">
+        </div>
+        <div class="field full">
+          <label>Button URL (Internal #/... or External https://...)</label>
+          <input name="button_url" id="bl-url-in" type="text" value="${esc(b.button_url)}" placeholder="https://... or #/shop/...">
+        </div>
+        <div class="field">
+          <label>Quick-Pick Internal Route</label>
+          <select id="bl-qpick">
+            <option value="">Choose a page or category...</option>
+            ${quickRoutes.map(([lbl, u]) => `<option value="${esc(u)}">${esc(lbl)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>Link Target</label>
+          <select name="link_target">
+            <option value="_self" ${b.link_target !== '_blank' ? 'selected' : ''}>Same Tab</option>
+            <option value="_blank" ${b.link_target === '_blank' ? 'selected' : ''}>New Tab</option>
+          </select>
+        </div>
+        <div class="field full">
+          <div class="check-row">
+            <label><input type="checkbox" name="is_enabled" ${b.is_enabled !== false ? 'checked' : ''}> Enable Button Link on Storefront</label>
+          </div>
+        </div>
+        <div class="full" style="display:flex;justify-content:flex-end;gap:10px">
+          <button type="button" class="btn btn-outline" id="bl-cancel">Cancel</button>
+          <button type="submit" class="btn btn-plum">${btnObj ? 'Save Button Link' : 'Create Button Link'}</button>
+        </div>
+      </form>
+    `, body => {
+      body.querySelector('#bl-qpick').onchange = e => {
+        if (e.target.value) body.querySelector('#bl-url-in').value = e.target.value;
+      };
+      body.querySelector('#bl-cancel').onclick = closeModal;
+      body.querySelector('#bl-form').onsubmit = async e => {
+        e.preventDefault();
+        const f = e.target;
+        try {
+          const payload = {
+            page_name: f.page_name.value.trim(),
+            button_name: f.button_name.value.trim(),
+            button_url: f.button_url.value.trim(),
+            link_target: f.link_target.value,
+            is_enabled: f.is_enabled.checked
+          };
+          if (!btnObj && f.button_key.value.trim()) payload.button_key = f.button_key.value.trim();
+          if (btnObj) await api(`/api/admin/button-links/${btnObj.id}`, { method: 'PUT', body: payload });
+          else await api('/api/admin/button-links', { method: 'POST', body: payload });
+          toast('Button link saved & synced to website');
+          closeModal();
+          await loadTabData('buttonLinks');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+  }
+
+  function bindButtonLinksEvents() {
+    document.getElementById('btn-add-button-link').onclick = () => openButtonLinkModal(null);
+    document.getElementById('bl-filter-page').onchange = e => { state.buttonLinkFilter.page = e.target.value; render(); };
+    const sInp = document.getElementById('bl-filter-search');
+    sInp.oninput = e => {
+      state.buttonLinkFilter.search = e.target.value;
+      render();
+      const next = document.getElementById('bl-filter-search');
+      next.focus();
+      next.setSelectionRange(e.target.value.length, e.target.value.length);
+    };
+    root.querySelectorAll('.edit-bl').forEach(btn => {
+      btn.onclick = () => {
+        const item = state.buttonLinks.find(x => x.id === Number(btn.dataset.id));
+        if (item) openButtonLinkModal(item);
+      };
+    });
+    root.querySelectorAll('.toggle-bl-enable').forEach(btn => {
+      btn.onclick = async () => {
+        const item = state.buttonLinks.find(x => x.id === Number(btn.dataset.id));
+        if (!item) return;
+        try {
+          await api(`/api/admin/button-links/${item.id}`, { method: 'PUT', body: { is_enabled: !item.is_enabled } });
+          toast(`"${item.button_name}" ${!item.is_enabled ? 'enabled' : 'disabled'}`);
+          await loadTabData('buttonLinks');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+    root.querySelectorAll('.del-bl').forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm('Delete this custom button link?')) return;
+        try {
+          await api(`/api/admin/button-links/${btn.dataset.id}`, { method: 'DELETE' });
+          toast('Button link deleted');
+          await loadTabData('buttonLinks');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+  }
+
+  // ---- Custom CSS Management ----
+  function renderCustomCss() {
+    const cc = state.customCss || { css: '', enabled: false, updated_at: '', updated_by: '' };
+    const statusBadge = cc.enabled
+      ? '<span class="badge badge-ok">Enabled on Storefront</span>'
+      : '<span class="badge badge-warn">Disabled</span>';
+    return `
+      <div class="panel">
+        <div class="panel-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h3>Storefront Custom CSS</h3>
+            ${statusBadge}
+          </div>
+          <label class="toggle-switch" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;font-weight:500">
+            <input type="checkbox" id="cc-enabled" ${cc.enabled ? 'checked' : ''}>
+            <span>Enable Custom CSS</span>
+          </label>
+        </div>
+        <div class="panel-body">
+          <p style="margin:0 0 12px;color:var(--mut);font-size:13.5px;line-height:1.5">
+            Add custom CSS rules to customize the customer-facing website design without editing source code.
+            Custom CSS never affects this Admin Dashboard, and any HTML/script tags are automatically stripped for safety.
+          </p>
+          <div class="field full" style="margin-bottom:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:10px;flex-wrap:wrap">
+              <label for="cc-editor" style="margin:0">CSS Code Editor</label>
+              <small id="cc-char-count" style="color:var(--mut)">${(cc.css || '').length} characters</small>
+            </div>
+            <textarea
+              id="cc-editor"
+              rows="18"
+              spellcheck="false"
+              placeholder="/* Write or paste pure CSS here, for example:\nheader .nav a { letter-spacing: 0.08em; }\n.hero h1 { color: #fbf4ea; }\n*/"
+              style="width:100%;font-family:'Consolas','Monaco','Courier New',monospace;font-size:13.5px;line-height:1.55;tab-size:2;background:#fcf9f4;color:#2b091b;border:1px solid #d9c5b2;border-radius:10px;padding:14px;resize:vertical"
+            >${esc(cc.css || '')}</textarea>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button type="button" class="btn btn-plum" id="cc-save">Save Changes</button>
+              <button type="button" class="btn btn-outline" id="cc-preview">Preview on Storefront</button>
+              <button type="button" class="btn btn-danger" id="cc-clear">Clear CSS</button>
+            </div>
+            <small style="color:var(--mut)">
+              ${cc.updated_at ? `Last saved: ${esc(fmtDate(cc.updated_at))}${cc.updated_by ? ' by ' + esc(cc.updated_by) : ''}` : 'Not saved yet'}
+            </small>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindCustomCssEvents() {
+    const editor = document.getElementById('cc-editor');
+    const toggle = document.getElementById('cc-enabled');
+    const countEl = document.getElementById('cc-char-count');
+    const saveBtn = document.getElementById('cc-save');
+    const previewBtn = document.getElementById('cc-preview');
+    const clearBtn = document.getElementById('cc-clear');
+
+    editor.oninput = () => {
+      state.customCss.css = editor.value;
+      if (countEl) countEl.textContent = `${editor.value.length} characters`;
+    };
+
+    editor.onkeydown = e => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.slice(0, start) + '  ' + editor.value.slice(end);
+        editor.selectionStart = editor.selectionEnd = start + 2;
+        editor.dispatchEvent(new Event('input'));
+      }
+    };
+
+    toggle.onchange = async () => {
+      const nextEnabled = toggle.checked;
+      toggle.disabled = true;
+      try {
+        const res = await api('/api/admin/custom-css', {
+          method: 'PUT',
+          body: { css: editor.value, enabled: nextEnabled }
+        });
+        state.customCss = res.custom_css;
+        toast(nextEnabled ? 'Custom CSS enabled on storefront' : 'Custom CSS disabled (saved code preserved)');
+        render();
+      } catch (err) {
+        toggle.checked = !nextEnabled;
+        toast(err.message, true);
+      } finally {
+        toggle.disabled = false;
+      }
+    };
+
+    saveBtn.onclick = async () => {
+      const orig = saveBtn.textContent;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+      try {
+        const res = await api('/api/admin/custom-css', {
+          method: 'PUT',
+          body: { css: editor.value, enabled: toggle.checked }
+        });
+        state.customCss = res.custom_css;
+        toast('Custom CSS saved');
+        render();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = orig;
+      }
+    };
+
+    previewBtn.onclick = () => {
+      const draftCss = editor.value;
+      const previewEnabled = toggle.checked;
+      openModal(
+        'Storefront Custom CSS Preview' + (previewEnabled ? '' : ' (Draft Preview — Currently Disabled)'),
+        `
+          <p style="margin:0 0 10px;color:var(--mut);font-size:13px">
+            Live isolated preview of your storefront with the current editor CSS applied (${draftCss.length} chars). Click <b>Save Changes</b> after closing if you want to publish.
+          </p>
+          <div style="border:1px solid #d9c5b2;border-radius:10px;overflow:hidden;height:68vh;background:#fff">
+            <iframe id="cc-preview-frame" src="/#/" style="width:100%;height:100%;border:0" title="Custom CSS Storefront Preview"></iframe>
+          </div>
+        `,
+        bodyEl => {
+          const frame = bodyEl.querySelector('#cc-preview-frame');
+          const applyPreviewCss = () => {
+            try {
+              const doc = frame.contentDocument;
+              if (!doc) return;
+              let styleEl = doc.getElementById('sdj-custom-css');
+              if (!styleEl) {
+                styleEl = doc.createElement('style');
+                styleEl.id = 'sdj-custom-css';
+                doc.head.appendChild(styleEl);
+              }
+              const cleaned = String(draftCss || '')
+                .replace(/<\/?\s*(?:style|script|iframe|object|embed|link|meta|svg|math|form|input|button|base)[^>]*>/gi, '')
+                .replace(/javascript\s*:/gi, '')
+                .replace(/expression\s*\(/gi, '');
+              styleEl.textContent = cleaned;
+            } catch (_) {}
+          };
+          frame.addEventListener('load', () => {
+            applyPreviewCss();
+            setTimeout(applyPreviewCss, 500);
+          });
+        }
+      );
+    };
+
+    clearBtn.onclick = async () => {
+      if (!confirm('Clear all Custom CSS rules? This will permanently erase the saved custom CSS from the database and revert your storefront to default styling.')) {
+        return;
+      }
+      clearBtn.disabled = true;
+      try {
+        const res = await api('/api/admin/custom-css', { method: 'DELETE' });
+        state.customCss = res.custom_css;
+        toast('Custom CSS cleared');
+        render();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        clearBtn.disabled = false;
+      }
     };
   }
 
@@ -4957,10 +5571,14 @@
     reports: 'Reports & Analytics',
     showrooms: 'Showrooms & Google Maps',
     menus: 'Menu Management',
+    buttonLinks: 'Button Links',
     contacts: 'WhatsApp & Contact',
     headerFooter: 'Header & Footer',
+    designManager: 'Website Image & Design Manager',
+    plugins: 'Plugins Management',
     pages: 'Page Content Builder',
     appearance: 'Website Appearance',
+    customCss: 'Custom CSS',
     content: 'Website Content',
     media: 'Media Library',
     seo: 'SEO Management',
@@ -4990,10 +5608,14 @@
       ['reports', 'Reports & Analytics'],
       ['showrooms', 'Showrooms & Maps'],
       ['menus', 'Menu Management'],
+      ['buttonLinks', 'Button Links'],
       ['contacts', 'WhatsApp & Contact'],
       ['headerFooter', 'Header & Footer'],
+      ['designManager', 'Website Image & Design Manager'],
+      ['plugins', 'Plugins'],
       ['pages', 'Page Builder'],
       ['appearance', 'Website Appearance'],
+      ['customCss', 'Custom CSS'],
       ['content', 'Website Content'],
       ['media', 'Media Library'],
       ['seo', 'SEO Management'],
@@ -5016,10 +5638,14 @@
     else if (state.tab === 'reports') viewHtml = renderReports();
     else if (state.tab === 'showrooms') viewHtml = renderShowrooms();
     else if (state.tab === 'menus') viewHtml = renderMenus();
+    else if (state.tab === 'buttonLinks') viewHtml = renderButtonLinks();
     else if (state.tab === 'contacts') viewHtml = renderContacts();
     else if (state.tab === 'headerFooter') viewHtml = renderHeaderFooter();
+    else if (state.tab === 'designManager') viewHtml = window.SDJ_CMS_STUDIO ? window.SDJ_CMS_STUDIO.render({ api, state, toast, esc, imgSrc, openModal, closeModal, openMediaPicker, fmtDate, loadTabData, switchTab, render }) : '<div class="panel"><div class="panel-body">CMS Studio unavailable</div></div>';
+    else if (state.tab === 'plugins') viewHtml = window.SDJ_PLUGINS_UI ? window.SDJ_PLUGINS_UI.render({ api, state, toast, esc, openModal, closeModal, loadTabData, render }) : '<div class="panel"><div class="panel-body">Plugins UI unavailable</div></div>';
     else if (state.tab === 'pages') viewHtml = renderPages();
     else if (state.tab === 'appearance') viewHtml = renderAppearance();
+    else if (state.tab === 'customCss') viewHtml = renderCustomCss();
     else if (state.tab === 'content') viewHtml = renderContent();
     else if (state.tab === 'media') viewHtml = renderMedia();
     else if (state.tab === 'seo') viewHtml = renderSeo();
@@ -5105,10 +5731,14 @@
     else if (state.tab === 'reports') bindReportsEvents();
     else if (state.tab === 'showrooms') bindShowroomsEvents();
     else if (state.tab === 'menus') bindMenusEvents();
+    else if (state.tab === 'buttonLinks') bindButtonLinksEvents();
     else if (state.tab === 'contacts') bindContactsEvents();
     else if (state.tab === 'headerFooter') bindHeaderFooterEvents();
+    else if (state.tab === 'designManager') window.SDJ_CMS_STUDIO?.bind({ api, state, toast, esc, imgSrc, openModal, closeModal, openMediaPicker, fmtDate, loadTabData, switchTab, render });
+    else if (state.tab === 'plugins') window.SDJ_PLUGINS_UI?.bind({ api, state, toast, esc, openModal, closeModal, loadTabData, render });
     else if (state.tab === 'pages') bindPagesEvents();
     else if (state.tab === 'appearance') bindAppearanceEvents();
+    else if (state.tab === 'customCss') bindCustomCssEvents();
     else if (state.tab === 'content') bindContentEvents();
     else if (state.tab === 'media') bindMediaEvents();
     else if (state.tab === 'seo') bindSeoEvents();

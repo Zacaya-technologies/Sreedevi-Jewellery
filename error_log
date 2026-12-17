@@ -1,0 +1,364 @@
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_recurrences] => Created table wp_latepoint_recurrences
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_steps] => Created table wp_latepoint_steps
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_carts] => Created table wp_latepoint_carts
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_cart_items] => Created table wp_latepoint_cart_items
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_orders] => Created table wp_latepoint_orders
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_items] => Created table wp_latepoint_order_items
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_intents] => Created table wp_latepoint_order_intents
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_invoices] => Created table wp_latepoint_order_invoices
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_payment_requests] => Created table wp_latepoint_payment_requests
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_process_jobs] => Created table wp_latepoint_process_jobs
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_sessions] => Created table wp_latepoint_sessions
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_bookings] => Created table wp_latepoint_bookings
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_blocked_periods] => Created table wp_latepoint_blocked_periods
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_cart_meta] => Created table wp_latepoint_cart_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_meta] => Created table wp_latepoint_order_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_booking_meta] => Created table wp_latepoint_booking_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_processes] => Created table wp_latepoint_processes
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_service_meta] => Created table wp_latepoint_service_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_customer_meta] => Created table wp_latepoint_customer_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_agent_meta] => Created table wp_latepoint_agent_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_bundle_meta] => Created table wp_latepoint_bundle_meta
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_settings] => Created table wp_latepoint_settings
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_locations] => Created table wp_latepoint_locations
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_location_categories] => Created table wp_latepoint_location_categories
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_bundles] => Created table wp_latepoint_bundles
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_bundles_services] => Created table wp_latepoint_bundles_services
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_services] => Created table wp_latepoint_services
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_agents] => Created table wp_latepoint_agents
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_step_settings] => Created table wp_latepoint_step_settings
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_customers] => Created table wp_latepoint_customers
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_service_categories] => Created table wp_latepoint_service_categories
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_custom_prices] => Created table wp_latepoint_custom_prices
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_work_periods] => Created table wp_latepoint_work_periods
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_agents_services] => Created table wp_latepoint_agents_services
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_activities] => Created table wp_latepoint_activities
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_transaction_intents] => Created table wp_latepoint_transaction_intents
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_transactions] => Created table wp_latepoint_transactions
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_transaction_refunds] => Created table wp_latepoint_transaction_refunds
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_steps.id] => Changed type of wp_latepoint_steps.id from bigint(20) unsigned to BIGINT UNSIGNED
+    [wp_latepoint_steps.use_custom_image] => Changed type of wp_latepoint_steps.use_custom_image from tinyint(1) to boolean
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_carts.id] => Changed type of wp_latepoint_carts.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_cart_items.id] => Changed type of wp_latepoint_cart_items.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_orders.id] => Changed type of wp_latepoint_orders.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_items.id] => Changed type of wp_latepoint_order_items.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_intents.id] => Changed type of wp_latepoint_order_intents.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_order_invoices.id] => Changed type of wp_latepoint_order_invoices.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_payment_requests.id] => Changed type of wp_latepoint_payment_requests.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_process_jobs.id] => Changed type of wp_latepoint_process_jobs.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_sessions.id] => Changed type of wp_latepoint_sessions.id from bigint(20) unsigned to BIGINT UNSIGNED
+    [wp_latepoint_sessions.expiration] => Changed type of wp_latepoint_sessions.expiration from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_services.is_price_variable] => Changed type of wp_latepoint_services.is_price_variable from tinyint(1) to boolean
+    [wp_latepoint_services.is_deposit_required] => Changed type of wp_latepoint_services.is_deposit_required from tinyint(1) to boolean
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_agents.custom_hours] => Changed type of wp_latepoint_agents.custom_hours from tinyint(1) to boolean
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_customers.is_guest] => Changed type of wp_latepoint_customers.is_guest from tinyint(1) to boolean
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_custom_prices.is_price_variable] => Changed type of wp_latepoint_custom_prices.is_price_variable from tinyint(1) to boolean
+    [wp_latepoint_custom_prices.is_deposit_required] => Changed type of wp_latepoint_custom_prices.is_deposit_required from tinyint(1) to boolean
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_agents_services.is_custom_hours] => Changed type of wp_latepoint_agents_services.is_custom_hours from tinyint(1) to BOOLEAN
+    [wp_latepoint_agents_services.is_custom_price] => Changed type of wp_latepoint_agents_services.is_custom_price from tinyint(1) to BOOLEAN
+    [wp_latepoint_agents_services.is_custom_duration] => Changed type of wp_latepoint_agents_services.is_custom_duration from tinyint(1) to BOOLEAN
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+    [wp_latepoint_transaction_intents.id] => Changed type of wp_latepoint_transaction_intents.id from bigint(20) unsigned to BIGINT UNSIGNED
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+
+[27-Aug-2025 11:03:08 UTC] Array
+(
+)
+

@@ -33,6 +33,7 @@ app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use('/uploads', express.static(path.resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads')));
 app.use('/images', express.static(path.resolve(process.cwd(), 'public/images')));
 app.use('/videos', express.static(path.resolve(process.cwd(), 'public/videos')));
+app.use('/shared', express.static(path.resolve(process.cwd(), 'public/shared')));
 app.use('/admin', express.static(path.resolve(process.cwd(), 'public/admin')));
 
 // API Routes

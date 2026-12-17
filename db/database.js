@@ -2,7 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 
-const DB_PATH = path.resolve(process.cwd(), process.env.DB_PATH || './data/shreedevi.db');
+const APP_ROOT = path.resolve(__dirname, '..');
+const rawDbPath = process.env.DB_PATH || './data/shreedevi.db';
+const DB_PATH = path.isAbsolute(rawDbPath) ? rawDbPath : path.resolve(APP_ROOT, rawDbPath);
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 const db = new DatabaseSync(DB_PATH);
@@ -379,6 +381,59 @@ function initSchema() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS button_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      button_key TEXT UNIQUE NOT NULL,
+      page_name TEXT NOT NULL DEFAULT 'Home',
+      button_name TEXT NOT NULL,
+      button_url TEXT NOT NULL DEFAULT '#/',
+      link_target TEXT NOT NULL DEFAULT '_self',
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      display_order INTEGER NOT NULL DEFAULT 0,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS cms_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      version_num INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft', 'published', 'snapshot')),
+      config_json TEXT NOT NULL DEFAULT '{}',
+      summary TEXT NOT NULL DEFAULT '',
+      changes_json TEXT NOT NULL DEFAULT '[]',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS custom_fonts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      font_name TEXT NOT NULL,
+      font_family TEXT NOT NULL,
+      file_url TEXT NOT NULL,
+      format TEXT NOT NULL DEFAULT 'woff2',
+      font_weight TEXT NOT NULL DEFAULT '400',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS plugins (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      author TEXT NOT NULL DEFAULT 'Shree Devi Studio',
+      version TEXT NOT NULL DEFAULT '1.0.0',
+      latest_version TEXT NOT NULL DEFAULT '1.0.0',
+      category TEXT NOT NULL DEFAULT 'storefront',
+      is_active INTEGER NOT NULL DEFAULT 0,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      config_json TEXT NOT NULL DEFAULT '{}',
+      manifest_json TEXT NOT NULL DEFAULT '{}',
+      installed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
     CREATE INDEX IF NOT EXISTS idx_products_published ON products(is_published);
     CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
@@ -418,6 +473,8 @@ function initSchema() {
   ensureColumn('products', 'gst_pct', 'REAL');
   ensureColumn('products', 'variants_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn('products', 'low_stock_threshold', 'INTEGER NOT NULL DEFAULT 5');
+  ensureColumn('products', 'style', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('products', 'availability', "TEXT NOT NULL DEFAULT ''");
 
   ensureColumn('order_items', 'purity', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('order_items', 'weight_grams', 'REAL');
