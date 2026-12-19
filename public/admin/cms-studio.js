@@ -6,6 +6,8 @@
     expandedImgKey: '',
     typoTarget: 'h1',
     secKey: 'home_hero',
+    customSecPageFilter: 'all',
+    editingCustomSecId: '',
     cssScope: 'global',
     cssPage: 'home',
     cssSection: 'home_hero',
@@ -82,7 +84,7 @@
       ['videos', 'Video URL Manager'],
       ['typography', 'Typography & Fonts'],
       ['colors', 'Global Colors'],
-      ['sections', 'Sections, Layout & Animations'],
+      ['sections', 'Page & Section Designer'],
       ['content', 'Content Manager (Rich Text)'],
       ['buttons', 'Button Design & Links'],
       ['headerCards', 'Header, Product & Cards'],
@@ -417,6 +419,70 @@
     `;
   }
 
+  function newCustomSectionObj(targetPage = 'home', layoutType = 'content_banner', order = 1) {
+    return {
+      id: 'csec_' + Date.now() + '_' + Math.floor(Math.random() * 900 + 100),
+      target_page: targetPage || 'home',
+      position: 'bottom',
+      order,
+      visible: true,
+      layout_type: layoutType || 'content_banner',
+      image_layout: layoutType === 'image_gallery' ? 'grid' : 'grid',
+      content: {
+        eyebrow: 'Shree Devi Jewellers',
+        heading: 'New Signature Showcase',
+        subheading: 'Crafted in BIS 916 Gold & 92.5 Silver',
+        text: 'Share your collection story, limited festive offers, or bespoke design highlights here.',
+        images: [{ url: 'images/coll-gold.jpg', alt: 'Shree Devi Jewellery', caption: '' }],
+        primary_btn_text: 'Explore Collection',
+        primary_btn_url: '#/shop/',
+        primary_btn_target: '_self',
+        secondary_btn_text: '',
+        secondary_btn_url: '',
+        secondary_btn_target: '_self'
+      },
+      design: {
+        bg_color: '#fbf4ea',
+        bg_gradient: '',
+        bg_image: '',
+        bg_size: 'cover',
+        bg_position: 'center center',
+        font_family: '',
+        heading_font_size: '',
+        text_font_size: '',
+        heading_color: '#3b0021',
+        text_color: '#2a1420',
+        text_align: 'center',
+        width: '',
+        max_width: '1240px',
+        min_height: '',
+        height: '',
+        pt: '48px',
+        pb: '48px',
+        pl: '',
+        pr: '',
+        gap: '20px',
+        image_width: '',
+        image_height: '',
+        image_aspect: '4/3',
+        image_fit: 'cover',
+        image_radius: '4px',
+        image_align: 'center',
+        columns_desktop: '3',
+        columns_tablet: '2',
+        columns_mobile: '1',
+        btn_bg: '#c8963e',
+        btn_text: '#3b0021',
+        btn_hover_bg: '#3b0021',
+        btn_radius: '0px',
+        btn_border_color: '#c8963e',
+        reverse_split: false,
+        tablet: { pt: '', pb: '', min_height: '', text_align: '' },
+        mobile: { pt: '', pb: '', min_height: '', text_align: '' }
+      }
+    };
+  }
+
   function renderSectionsTab(ctx, cms) {
     const d = cms.draft || {};
     const catalog = cms.sections_catalog || [];
@@ -426,11 +492,296 @@
     const ly = curSec.layout || {};
     const an = curSec.animation || {};
     const glAn = d.animations || {};
+    const tabOv = ly.tablet || {};
+    const mobOv = ly.mobile || {};
+    const allFontOptions = [
+      ...(cms.available_fonts || []).map(f => ({ value: f.name, label: f.label || f.name })),
+      ...(cms.custom_fonts || []).map(cf => ({ value: cf.font_family, label: `${cf.font_name} (Custom Font)` }))
+    ];
+    const imgLayouts = cms.image_display_layouts || [
+      { id: 'default', label: 'Original Layout' },
+      { id: 'grid', label: 'Grid Layout' },
+      { id: 'horizontal_scroll', label: 'Horizontal Scrolling' },
+      { id: 'vertical_scroll', label: 'Vertical Scrolling' },
+      { id: 'carousel', label: 'Image Carousel / Slider' },
+      { id: 'masonry', label: 'Masonry Layout' },
+      { id: 'full_width', label: 'Full-width Image Display' }
+    ];
+    const styleVariants = cms.section_style_variants || [
+      { id: 'default', label: 'Original Design' },
+      { id: 'centered', label: 'Centered Editorial' },
+      { id: 'left_aligned', label: 'Left-Aligned Clean' },
+      { id: 'boxed', label: 'Framed Card Container' },
+      { id: 'full_bleed', label: 'Full-Width Band' },
+      { id: 'compact', label: 'Compact Spacing' },
+      { id: 'reverse_split', label: 'Reversed Split Order' }
+    ];
+    const csTemplates = cms.custom_section_templates || [
+      { id: 'hero_banner', label: 'Hero / Editorial Banner' },
+      { id: 'split_media', label: 'Text + Image Split Section' },
+      { id: 'image_gallery', label: 'Image Gallery / Showcase' },
+      { id: 'feature_cards', label: 'Feature / Jewellery Cards Grid' },
+      { id: 'cta_band', label: 'Promotional CTA Banner' },
+      { id: 'rich_content', label: 'Rich Text & Story Block' }
+    ];
+    const pageOpts = [
+      ['home', 'Home Page (#/)'],
+      ['about', 'About Us (#/about)'],
+      ['shop', 'Shop / Categories (#/shop/)'],
+      ['collections', 'Collections (#/collections)'],
+      ['contact', 'Contact Us (#/contact)'],
+      ['product', 'Product Detail (#/p/...)'],
+      ['all', 'Every Website Page']
+    ];
+    const customSecs = Array.isArray(d.custom_sections) ? d.custom_sections : [];
+    const filteredCs = customSecs
+      .filter(s => uiState.customSecPageFilter === 'all' || s.target_page === uiState.customSecPageFilter)
+      .slice()
+      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+    const edCs = customSecs.find(s => s.id === uiState.editingCustomSecId) || null;
+    const positionOpts = [
+      ['top', 'Top of Selected Page'],
+      ['bottom', 'Bottom of Selected Page'],
+      ...catalog.map(s => [`after:${s.key}`, `After: ${s.page} — ${s.label}`])
+    ];
 
     return `
+      <div class="panel" style="margin-bottom:18px">
+        <div class="panel-head">
+          <h2>Add &amp; Manage New Website Sections (${customSecs.length})</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="cms-cs-filter" style="width:auto">
+              <option value="all" ${uiState.customSecPageFilter === 'all' ? 'selected' : ''}>All Pages (${customSecs.length})</option>
+              ${pageOpts.map(([pk, pl]) => `<option value="${pk}" ${uiState.customSecPageFilter === pk ? 'selected' : ''}>${escHtml(pl)}</option>`).join('')}
+            </select>
+            <select id="cms-cs-new-tpl" style="width:auto">
+              ${csTemplates.map(t => `<option value="${escHtml(t.id)}">${escHtml(t.label)}</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-sm btn-plum" id="cms-cs-add">+ Add New Section</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">
+            Create reusable custom sections on any website page, choose layout &amp; 6 image display modes, reorder, duplicate, preview on Desktop/Tablet/Mobile, and Publish when ready.
+          </p>
+
+          ${filteredCs.length ? `
+            <div class="tbl-wrap" style="margin-bottom:${edCs ? '16px' : '0'}">
+              <table class="tbl">
+                <thead>
+                  <tr><th>Order</th><th>Section Title</th><th>Page &amp; Position</th><th>Layout &amp; Image Mode</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                  ${filteredCs.map((s, idx) => `
+                    <tr>
+                      <td>
+                        <div style="display:flex;align-items:center;gap:4px">
+                          <b>#${idx + 1}</b>
+                          <button type="button" class="btn btn-sm btn-outline cms-cs-mv" data-id="${escHtml(s.id)}" data-d="-1" ${idx === 0 ? 'disabled' : ''}>&uarr;</button>
+                          <button type="button" class="btn btn-sm btn-outline cms-cs-mv" data-id="${escHtml(s.id)}" data-d="1" ${idx === filteredCs.length - 1 ? 'disabled' : ''}>&darr;</button>
+                        </div>
+                      </td>
+                      <td>
+                        <b>${escHtml((s.content?.heading || '').replace(/<[^>]+>/g, '') || 'Untitled Section')}</b>
+                        <div style="font-size:11.5px;color:var(--mut)">${(s.content?.images || []).length} image(s)</div>
+                      </td>
+                      <td>
+                        <span class="badge b-plum">${escHtml(s.target_page)}</span>
+                        <div style="font-size:11.5px;color:var(--mut);margin-top:2px">${escHtml(s.position || 'bottom')}</div>
+                      </td>
+                      <td>
+                        <code>${escHtml(s.layout_type)}</code>
+                        <div style="font-size:11.5px;color:var(--mut);margin-top:2px">Images: ${escHtml(s.image_layout || 'grid')}</div>
+                      </td>
+                      <td>
+                        <button type="button" class="btn btn-sm ${s.visible !== false ? 'btn-outline' : 'btn-plum'} cms-cs-vis" data-id="${escHtml(s.id)}">${s.visible !== false ? 'Visible' : 'Hidden'}</button>
+                      </td>
+                      <td>
+                        <div style="display:flex;gap:5px;flex-wrap:wrap">
+                          <button type="button" class="btn btn-sm btn-plum cms-cs-edit" data-id="${escHtml(s.id)}">${edCs && edCs.id === s.id ? 'Editing' : 'Edit'}</button>
+                          <button type="button" class="btn btn-sm btn-outline cms-cs-dup" data-id="${escHtml(s.id)}">Duplicate</button>
+                          <button type="button" class="btn btn-sm btn-danger cms-cs-del" data-id="${escHtml(s.id)}">Delete</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div class="note-box" style="margin-bottom:${edCs ? '14px' : '0'}">No custom sections added yet. Choose a template above and click <b>+ Add New Section</b> to create one without touching code.</div>`}
+
+          ${edCs ? (() => {
+            const c = edCs.content || {};
+            const ds = edCs.design || {};
+            const dTab = ds.tablet || {};
+            const dMob = ds.mobile || {};
+            const imgs = Array.isArray(c.images) ? c.images : [];
+            return `
+              <form id="cms-cs-form" style="border:2px solid var(--gold);border-radius:10px;padding:16px;background:#fffaf3">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+                  <h3 style="margin:0;color:var(--plum)">Editing Custom Section: ${escHtml((c.heading || '').replace(/<[^>]+>/g, '') || edCs.id)}</h3>
+                  <div style="display:flex;gap:8px">
+                    <button type="button" class="btn btn-sm btn-outline" id="cms-cs-quick-prev" data-page="${escHtml(edCs.target_page)}">Preview in Viewport &rarr;</button>
+                    <button type="button" class="btn btn-sm btn-outline" id="cms-cs-close">Close Editor</button>
+                  </div>
+                </div>
+
+                <div class="form-grid">
+                  <div class="field"><label>Target Website Page</label>
+                    <select name="target_page">
+                      ${pageOpts.map(([pk, pl]) => `<option value="${pk}" ${edCs.target_page === pk ? 'selected' : ''}>${escHtml(pl)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="field"><label>Placement on Page</label>
+                    <select name="position">
+                      ${positionOpts.map(([pv, pl]) => `<option value="${escHtml(pv)}" ${edCs.position === pv ? 'selected' : ''}>${escHtml(pl)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="field"><label>Section Layout Template</label>
+                    <select name="layout_type">
+                      ${csTemplates.map(t => `<option value="${escHtml(t.id)}" ${edCs.layout_type === t.id ? 'selected' : ''}>${escHtml(t.label)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="field"><label>Image Display Style (6 Modes)</label>
+                    <select name="image_layout">
+                      ${imgLayouts.filter(l => l.id !== 'default').map(l => `<option value="${escHtml(l.id)}" ${edCs.image_layout === l.id ? 'selected' : ''}>${escHtml(l.label)}</option>`).join('')}
+                    </select>
+                  </div>
+
+                  <div class="field"><label>Eyebrow / Tagline</label><input name="eyebrow" type="text" value="${escHtml(c.eyebrow || '')}"></div>
+                  <div class="field"><label>Heading</label><input name="heading" type="text" value="${escHtml(c.heading || '')}"></div>
+                  <div class="field full"><label>Subheading</label><input name="subheading" type="text" value="${escHtml(c.subheading || '')}"></div>
+                  <div class="field full"><label>Body Text / Description</label><textarea name="text" rows="3">${escHtml(c.text || '')}</textarea></div>
+
+                  <div class="field"><label>Primary Button Text &amp; Link Target</label>
+                    <div style="display:flex;gap:6px">
+                      <input name="primary_btn_text" placeholder="e.g. Explore Now" value="${escHtml(c.primary_btn_text || '')}">
+                      <select name="primary_btn_target" style="width:120px">
+                        <option value="_self" ${c.primary_btn_target !== '_blank' ? 'selected' : ''}>Same Tab</option>
+                        <option value="_blank" ${c.primary_btn_target === '_blank' ? 'selected' : ''}>New Tab</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field"><label>Primary Button URL</label><input name="primary_btn_url" placeholder="#/shop/ or https://..." value="${escHtml(c.primary_btn_url || '')}"></div>
+
+                  <div class="field"><label>Secondary Button Text &amp; Link Target</label>
+                    <div style="display:flex;gap:6px">
+                      <input name="secondary_btn_text" placeholder="Optional" value="${escHtml(c.secondary_btn_text || '')}">
+                      <select name="secondary_btn_target" style="width:120px">
+                        <option value="_self" ${c.secondary_btn_target !== '_blank' ? 'selected' : ''}>Same Tab</option>
+                        <option value="_blank" ${c.secondary_btn_target === '_blank' ? 'selected' : ''}>New Tab</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field"><label>Secondary Button URL</label><input name="secondary_btn_url" placeholder="#/contact" value="${escHtml(c.secondary_btn_url || '')}"></div>
+
+                  <div class="field full" style="background:#fff;border:1px solid #e6d5c0;padding:12px;border-radius:8px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                      <b style="color:var(--plum)">Section Images (${imgs.length})</b>
+                      <div style="display:flex;gap:8px">
+                        <button type="button" class="btn btn-sm btn-outline" id="cms-cs-pick-img">+ Pick from Media Library</button>
+                        <label class="btn btn-sm btn-plum" style="cursor:pointer;margin:0">+ Upload Images<input type="file" hidden multiple accept="image/jpeg,image/png,image/webp,image/gif" id="cms-cs-up-img"></label>
+                      </div>
+                    </div>
+                    ${imgs.map((im, ii) => `
+                      <div style="display:grid;grid-template-columns:64px 1fr 1fr 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #f2e8da">
+                        <img src="${escHtml(ctx.imgSrc(im.url))}" style="width:60px;height:60px;object-fit:cover;border-radius:4px">
+                        <input class="cs-img-url" data-ii="${ii}" value="${escHtml(im.url)}" placeholder="Image URL">
+                        <input class="cs-img-cap" data-ii="${ii}" value="${escHtml(im.caption || '')}" placeholder="Caption / Title (optional)">
+                        <input class="cs-img-alt" data-ii="${ii}" value="${escHtml(im.alt || '')}" placeholder="Alt text">
+                        <button type="button" class="btn btn-sm btn-danger cs-img-del" data-ii="${ii}">&times;</button>
+                      </div>
+                    `).join('') || '<p style="font-size:12.5px;color:var(--mut)">No images added yet for this section.</p>'}
+                  </div>
+
+                  <div class="field full" style="margin-top:6px"><b style="color:var(--plum)">Section Design, Typography, Images &amp; Responsive Controls</b></div>
+                  <div class="field"><label>Background Color / Gradient</label><div style="display:flex;gap:6px"><input name="bg_color" placeholder="#fbf4ea" value="${escHtml(ds.bg_color || '')}"><input name="bg_gradient" placeholder="linear-gradient(...)" value="${escHtml(ds.bg_gradient || '')}"></div></div>
+                  <div class="field"><label>Background Image</label><div style="display:flex;gap:6px"><input name="bg_image" id="cms-cs-bgimg" value="${escHtml(ds.bg_image || '')}"><button type="button" class="btn btn-sm btn-outline" id="cms-cs-pick-bg">Library</button></div></div>
+                  <div class="field"><label>Font Family / Text Alignment</label>
+                    <div style="display:flex;gap:6px">
+                      <select name="font_family"><option value="">Inherit Theme Font</option>${allFontOptions.map(f => `<option value="${escHtml(f.value)}" ${ds.font_family === f.value ? 'selected' : ''}>${escHtml(f.label)}</option>`).join('')}</select>
+                      <select name="text_align" style="width:120px">${['left', 'center', 'right'].map(a => `<option ${ds.text_align === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
+                    </div>
+                  </div>
+                  <div class="field"><label>Heading Size / Body Size / Colors</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="heading_font_size" placeholder="H: 34px" value="${escHtml(ds.heading_font_size || '')}">
+                      <input name="text_font_size" placeholder="P: 16px" value="${escHtml(ds.text_font_size || '')}">
+                      <input name="heading_color" placeholder="H color" value="${escHtml(ds.heading_color || '')}">
+                      <input name="text_color" placeholder="Text color" value="${escHtml(ds.text_color || '')}">
+                    </div>
+                  </div>
+                  <div class="field"><label>Section Width / Max Width / Min Height / Height</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="width" placeholder="100%" value="${escHtml(ds.width || '')}">
+                      <input name="max_width" placeholder="1240px" value="${escHtml(ds.max_width || '')}">
+                      <input name="min_height" placeholder="Min H" value="${escHtml(ds.min_height || '')}">
+                      <input name="height" placeholder="Height" value="${escHtml(ds.height || '')}">
+                    </div>
+                  </div>
+                  <div class="field"><label>Padding (T / B / L / R) &amp; Spacing Gap</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="pt" placeholder="48px" value="${escHtml(ds.pt || '')}">
+                      <input name="pb" placeholder="48px" value="${escHtml(ds.pb || '')}">
+                      <input name="pl" placeholder="0" value="${escHtml(ds.pl || '')}">
+                      <input name="pr" placeholder="0" value="${escHtml(ds.pr || '')}">
+                      <input name="gap" placeholder="20px" value="${escHtml(ds.gap || '')}">
+                    </div>
+                  </div>
+                  <div class="field"><label>Columns (Desktop / Tablet / Mobile)</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="columns_desktop" placeholder="3" value="${escHtml(ds.columns_desktop || '')}">
+                      <input name="columns_tablet" placeholder="2" value="${escHtml(ds.columns_tablet || '')}">
+                      <input name="columns_mobile" placeholder="1" value="${escHtml(ds.columns_mobile || '')}">
+                    </div>
+                  </div>
+                  <div class="field"><label>Image Size / Aspect / Fit / Radius / Align</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="image_width" placeholder="W" value="${escHtml(ds.image_width || '')}">
+                      <input name="image_height" placeholder="H" value="${escHtml(ds.image_height || '')}">
+                      <input name="image_aspect" placeholder="4/3" value="${escHtml(ds.image_aspect || '')}">
+                      <select name="image_fit"><option value="cover" ${ds.image_fit === 'cover' ? 'selected' : ''}>cover</option><option value="contain" ${ds.image_fit === 'contain' ? 'selected' : ''}>contain</option><option value="fill" ${ds.image_fit === 'fill' ? 'selected' : ''}>fill</option></select>
+                      <input name="image_radius" placeholder="4px" value="${escHtml(ds.image_radius || '')}">
+                      <select name="image_align">${['center', 'left', 'right'].map(a => `<option ${ds.image_align === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
+                    </div>
+                  </div>
+                  <div class="field"><label>Button Bg / Text / Hover Bg / Radius / Border</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="btn_bg" placeholder="#c8963e" value="${escHtml(ds.btn_bg || '')}">
+                      <input name="btn_text" placeholder="#3b0021" value="${escHtml(ds.btn_text || '')}">
+                      <input name="btn_hover_bg" placeholder="#3b0021" value="${escHtml(ds.btn_hover_bg || '')}">
+                      <input name="btn_radius" placeholder="0px" value="${escHtml(ds.btn_radius || '')}">
+                      <input name="btn_border_color" placeholder="#c8963e" value="${escHtml(ds.btn_border_color || '')}">
+                    </div>
+                  </div>
+                  <div class="field"><label>Responsive Tablet (PT / PB / MinH / Align) &amp; Mobile</label>
+                    <div style="display:flex;gap:4px">
+                      <input name="tab_pt" placeholder="Tab PT" value="${escHtml(dTab.pt || '')}">
+                      <input name="tab_pb" placeholder="Tab PB" value="${escHtml(dTab.pb || '')}">
+                      <input name="mob_pt" placeholder="Mob PT" value="${escHtml(dMob.pt || '')}">
+                      <input name="mob_pb" placeholder="Mob PB" value="${escHtml(dMob.pb || '')}">
+                    </div>
+                  </div>
+                  <div class="field full">
+                    <div class="check-row">
+                      <label><input type="checkbox" name="visible" ${edCs.visible !== false ? 'checked' : ''}> Section Visible on Storefront</label>
+                      <label><input type="checkbox" name="reverse_split" ${ds.reverse_split ? 'checked' : ''}> Reverse Image/Text Split Position</label>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
+                  <button type="submit" class="btn btn-plum">Save Custom Section to Draft</button>
+                </div>
+              </form>
+            `;
+          })() : ''}
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-head">
-          <h2>Section Appearance, Layout &amp; Animation Manager</h2>
+          <h2>Customize Existing Website Section Design &amp; Layout</h2>
           <button type="button" class="btn btn-sm btn-outline" id="cms-reset-sec">Restore This Section to Original</button>
         </div>
         <div class="panel-body">
@@ -444,7 +795,41 @@
           </div>
 
           <form id="cms-sec-form" class="form-grid">
-            <div class="field full"><b style="color:var(--plum)">1. Section Appearance &amp; Background</b></div>
+            <div class="field full"><b style="color:var(--plum)">1. Layout Variant &amp; Image Display Mode (Non-Destructive)</b></div>
+            <div class="field"><label>Section Layout Style Preset</label>
+              <select name="style_variant">
+                ${styleVariants.map(v => `<option value="${escHtml(v.id)}" ${(ly.style_variant || 'default') === v.id ? 'selected' : ''}>${escHtml(v.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>Image Display Style (For Image Grids / Showcases)</label>
+              <select name="image_layout">
+                ${imgLayouts.map(l => `<option value="${escHtml(l.id)}" ${(ly.image_layout || 'default') === l.id ? 'selected' : ''}>${escHtml(l.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>Columns (Desktop / Tablet / Mobile)</label>
+              <div style="display:flex;gap:4px">
+                <input name="cols_desktop" placeholder="Dsk e.g. 4" value="${escHtml(ly.cols_desktop || '')}">
+                <input name="cols_tablet" placeholder="Tab e.g. 2" value="${escHtml(ly.cols_tablet || '')}">
+                <input name="cols_mobile" placeholder="Mob e.g. 1" value="${escHtml(ly.cols_mobile || '')}">
+              </div>
+            </div>
+            <div class="field"><label>Image Size (Width / Height / Aspect Ratio)</label>
+              <div style="display:flex;gap:4px">
+                <input name="img_width" placeholder="Width" value="${escHtml(ly.img_width || '')}">
+                <input name="img_height" placeholder="Height" value="${escHtml(ly.img_height || '')}">
+                <input name="img_aspect" placeholder="Aspect 4/5" value="${escHtml(ly.img_aspect || '')}">
+              </div>
+            </div>
+            <div class="field"><label>Image Fit / Radius / Alignment / Gap</label>
+              <div style="display:flex;gap:4px">
+                <select name="img_fit"><option value="">Original Fit</option><option value="cover" ${ly.img_fit === 'cover' ? 'selected' : ''}>cover</option><option value="contain" ${ly.img_fit === 'contain' ? 'selected' : ''}>contain</option><option value="fill" ${ly.img_fit === 'fill' ? 'selected' : ''}>fill</option></select>
+                <input name="img_radius" placeholder="Radius" value="${escHtml(ly.img_radius || '')}">
+                <select name="img_align"><option value="">Align</option><option value="left" ${ly.img_align === 'left' ? 'selected' : ''}>left</option><option value="center" ${ly.img_align === 'center' ? 'selected' : ''}>center</option><option value="right" ${ly.img_align === 'right' ? 'selected' : ''}>right</option></select>
+                <input name="img_gap" placeholder="Gap px" value="${escHtml(ly.img_gap || '')}">
+              </div>
+            </div>
+
+            <div class="field full" style="margin-top:8px"><b style="color:var(--plum)">2. Background, Typography &amp; Button Styling</b></div>
             <div class="field"><label>Background Color</label><input name="bg_color" value="${escHtml(ap.bg_color)}" placeholder="e.g. #fbf4ea"></div>
             <div class="field"><label>Background Gradient</label><input name="bg_gradient" value="${escHtml(ap.bg_gradient)}" placeholder="linear-gradient(120deg,#3b0021,#5a0a35)"></div>
             <div class="field"><label>Background Image URL</label>
@@ -461,11 +846,11 @@
                 <select name="bg_attachment">${['scroll', 'fixed'].map(o => `<option ${ap.bg_attachment === o ? 'selected' : ''}>${o}</option>`).join('')}</select>
               </div>
             </div>
-            <div class="field"><label>Overlay Color / Opacity / Blur</label>
+            <div class="field"><label>Font Family / Heading Size / Body Size</label>
               <div style="display:flex;gap:4px">
-                <input name="overlay_color" value="${escHtml(ap.overlay_color)}" placeholder="#3b0021">
-                <input name="overlay_opacity" value="${escHtml(ap.overlay_opacity)}" placeholder="0.3">
-                <input name="bg_blur" value="${escHtml(ap.bg_blur)}" placeholder="Blur px">
+                <select name="font_family"><option value="">Original Font</option>${allFontOptions.map(f => `<option value="${escHtml(f.value)}" ${ap.font_family === f.value ? 'selected' : ''}>${escHtml(f.label)}</option>`).join('')}</select>
+                <input name="heading_font_size" placeholder="H size" value="${escHtml(ap.heading_font_size || '')}">
+                <input name="text_font_size" placeholder="P size" value="${escHtml(ap.text_font_size || '')}">
               </div>
             </div>
             <div class="field"><label>Text / Heading / Paragraph / Link Colors</label>
@@ -476,25 +861,64 @@
                 <input name="link_color" placeholder="Links" value="${escHtml(ap.link_color)}">
               </div>
             </div>
-            <div class="field"><label>Section Border Radius / Box Shadow</label>
-              <div style="display:flex;gap:6px"><input name="border_radius" placeholder="Radius" value="${escHtml(ap.border_radius)}"><input name="box_shadow" placeholder="CSS box-shadow" value="${escHtml(ap.box_shadow)}"></div>
+            <div class="field"><label>Section Button Bg / Text / Hover Bg / Radius / Border</label>
+              <div style="display:flex;gap:4px">
+                <input name="btn_bg" placeholder="Bg" value="${escHtml(ap.btn_bg || '')}">
+                <input name="btn_text" placeholder="Text" value="${escHtml(ap.btn_text || '')}">
+                <input name="btn_hover_bg" placeholder="Hover" value="${escHtml(ap.btn_hover_bg || '')}">
+                <input name="btn_radius" placeholder="Radius" value="${escHtml(ap.btn_radius || '')}">
+                <input name="btn_border_color" placeholder="Border" value="${escHtml(ap.btn_border_color || '')}">
+              </div>
+            </div>
+            <div class="field"><label>Overlay Color / Opacity / Blur / Shadow</label>
+              <div style="display:flex;gap:4px">
+                <input name="overlay_color" value="${escHtml(ap.overlay_color)}" placeholder="#3b0021">
+                <input name="overlay_opacity" value="${escHtml(ap.overlay_opacity)}" placeholder="0.3">
+                <input name="bg_blur" value="${escHtml(ap.bg_blur)}" placeholder="Blur px">
+                <input name="box_shadow" placeholder="Shadow" value="${escHtml(ap.box_shadow)}">
+              </div>
             </div>
 
-            <div class="field full" style="margin-top:8px"><b style="color:var(--plum)">2. Section Layout &amp; Spacing (Desktop)</b></div>
+            <div class="field full" style="margin-top:8px"><b style="color:var(--plum)">3. Dimensions, Spacing &amp; Responsive Breakpoints</b></div>
+            <div class="field"><label>Width / Max Width / Height / Min Height</label>
+              <div style="display:flex;gap:4px">
+                <input name="width" placeholder="100%" value="${escHtml(ly.width || '')}">
+                <input name="max_width" placeholder="1240px" value="${escHtml(ly.max_width)}">
+                <input name="height" placeholder="auto" value="${escHtml(ly.height || '')}">
+                <input name="min_height" placeholder="Min H" value="${escHtml(ly.min_height)}">
+              </div>
+            </div>
             <div class="field"><label>Padding Top / Bottom / Left / Right (px)</label>
               <div style="display:flex;gap:4px"><input name="pt" placeholder="Top" value="${escHtml(ly.pt)}"><input name="pb" placeholder="Bottom" value="${escHtml(ly.pb)}"><input name="pl" placeholder="Left" value="${escHtml(ly.pl)}"><input name="pr" placeholder="Right" value="${escHtml(ly.pr)}"></div>
             </div>
-            <div class="field"><label>Margin Top / Bottom &amp; Gaps</label>
-              <div style="display:flex;gap:4px"><input name="mt" placeholder="MT" value="${escHtml(ly.mt)}"><input name="mb" placeholder="MB" value="${escHtml(ly.mb)}"><input name="col_gap" placeholder="Col Gap" value="${escHtml(ly.col_gap)}"><input name="row_gap" placeholder="Row Gap" value="${escHtml(ly.row_gap)}"></div>
+            <div class="field"><label>Margin Top / Bottom &amp; Alignment</label>
+              <div style="display:flex;gap:4px">
+                <input name="mt" placeholder="MT" value="${escHtml(ly.mt)}">
+                <input name="mb" placeholder="MB" value="${escHtml(ly.mb)}">
+                <input name="col_gap" placeholder="Col Gap" value="${escHtml(ly.col_gap)}">
+                <input name="row_gap" placeholder="Row Gap" value="${escHtml(ly.row_gap)}">
+                <select name="align_h"><option value="">Align</option><option ${ly.align_h === 'left' ? 'selected' : ''}>left</option><option ${ly.align_h === 'center' ? 'selected' : ''}>center</option><option ${ly.align_h === 'right' ? 'selected' : ''}>right</option></select>
+              </div>
             </div>
-            <div class="field"><label>Max Width &amp; Min Height</label>
-              <div style="display:flex;gap:6px"><input name="max_width" placeholder="e.g. 1240px" value="${escHtml(ly.max_width)}"><input name="min_height" placeholder="e.g. 420px" value="${escHtml(ly.min_height)}"></div>
+            <div class="field"><label>Tablet Overrides (PT / PB / MinH / Align)</label>
+              <div style="display:flex;gap:4px">
+                <input name="tab_pt" placeholder="PT" value="${escHtml(tabOv.pt || '')}">
+                <input name="tab_pb" placeholder="PB" value="${escHtml(tabOv.pb || '')}">
+                <input name="tab_mh" placeholder="MinH" value="${escHtml(tabOv.min_height || '')}">
+                <select name="tab_align"><option value="">Align</option><option ${tabOv.align_h === 'left' ? 'selected' : ''}>left</option><option ${tabOv.align_h === 'center' ? 'selected' : ''}>center</option><option ${tabOv.align_h === 'right' ? 'selected' : ''}>right</option></select>
+              </div>
             </div>
-            <div class="field"><label>Horizontal Alignment</label>
-              <select name="align_h"><option value="">Original</option><option ${ly.align_h === 'left' ? 'selected' : ''}>left</option><option ${ly.align_h === 'center' ? 'selected' : ''}>center</option><option ${ly.align_h === 'right' ? 'selected' : ''}>right</option></select>
+            <div class="field"><label>Mobile Overrides (PT / PB / MinH / Align)</label>
+              <div style="display:flex;gap:4px">
+                <input name="mob_pt" placeholder="PT" value="${escHtml(mobOv.pt || '')}">
+                <input name="mob_pb" placeholder="PB" value="${escHtml(mobOv.pb || '')}">
+                <input name="mob_mh" placeholder="MinH" value="${escHtml(mobOv.min_height || '')}">
+                <select name="mob_align"><option value="">Align</option><option ${mobOv.align_h === 'left' ? 'selected' : ''}>left</option><option ${mobOv.align_h === 'center' ? 'selected' : ''}>center</option><option ${mobOv.align_h === 'right' ? 'selected' : ''}>right</option></select>
+              </div>
             </div>
+            <div class="field"><label>Section Border Radius</label><input name="border_radius" placeholder="Radius e.g. 10px" value="${escHtml(ap.border_radius)}"></div>
 
-            <div class="field full" style="margin-top:8px"><b style="color:var(--plum)">3. Animation &amp; Hover Effects</b></div>
+            <div class="field full" style="margin-top:8px"><b style="color:var(--plum)">4. Animation &amp; Hover Effects</b></div>
             <div class="field"><label>Section Animation Preset</label>
               <select name="anim_preset">
                 ${(cms.animation_presets || []).map(a => `<option value="${escHtml(a.id)}" ${an.preset === a.id ? 'selected' : ''}>${escHtml(a.label)}</option>`).join('')}
@@ -749,6 +1173,7 @@
       ['#/about', 'About Us Page'],
       ['#/shop/', 'All Product Categories'],
       ['#/collections', 'Collections Page'],
+      ['#/p/p1', 'Sample Product Page'],
       ['#/contact', 'Contact Us Page']
     ];
     const hist = cms.history || [];
@@ -1241,8 +1666,214 @@
       });
     }
 
-    // ---- Sections ----
+    // ---- Sections & Custom Section Builder ----
     if (uiState.subtab === 'sections') {
+      const csFilter = document.getElementById('cms-cs-filter');
+      if (csFilter) csFilter.onchange = () => { uiState.customSecPageFilter = csFilter.value; ctx.render(); };
+
+      const csAdd = document.getElementById('cms-cs-add');
+      if (csAdd) {
+        csAdd.onclick = async () => {
+          const list = clone(cms.draft?.custom_sections || []);
+          const pg = uiState.customSecPageFilter === 'all' ? 'home' : uiState.customSecPageFilter;
+          const tpl = document.getElementById('cms-cs-new-tpl')?.value || 'content_banner';
+          const item = newCustomSectionObj(pg, tpl, list.length + 1);
+          list.push(item);
+          uiState.editingCustomSecId = item.id;
+          await saveDraft(ctx, { custom_sections: list }, 'New custom section created in Draft');
+        };
+      }
+
+      root.querySelectorAll('.cms-cs-edit').forEach(b => {
+        b.onclick = () => {
+          uiState.editingCustomSecId = uiState.editingCustomSecId === b.dataset.id ? '' : b.dataset.id;
+          ctx.render();
+        };
+      });
+      const csClose = document.getElementById('cms-cs-close');
+      if (csClose) csClose.onclick = () => { uiState.editingCustomSecId = ''; ctx.render(); };
+
+      const csQuickPrev = document.getElementById('cms-cs-quick-prev');
+      if (csQuickPrev) {
+        csQuickPrev.onclick = () => {
+          const map = { home: '#/', about: '#/about', shop: '#/shop/', collections: '#/collections', contact: '#/contact', product: '#/p/p1', all: '#/' };
+          uiState.previewPage = map[csQuickPrev.dataset.page] || '#/';
+          uiState.subtab = 'preview';
+          ctx.render();
+        };
+      }
+
+      root.querySelectorAll('.cms-cs-vis').forEach(b => {
+        b.onclick = async () => {
+          const list = clone(cms.draft?.custom_sections || []);
+          const item = list.find(x => x.id === b.dataset.id);
+          if (!item) return;
+          item.visible = item.visible === false;
+          await saveDraft(ctx, { custom_sections: list }, item.visible ? 'Custom section set Visible in Draft' : 'Custom section Hidden in Draft');
+        };
+      });
+
+      root.querySelectorAll('.cms-cs-dup').forEach(b => {
+        b.onclick = async () => {
+          const list = clone(cms.draft?.custom_sections || []);
+          const orig = list.find(x => x.id === b.dataset.id);
+          if (!orig) return;
+          const dup = clone(orig);
+          dup.id = 'csec_' + Date.now() + '_' + Math.floor(Math.random() * 900 + 100);
+          if (dup.content?.heading) dup.content.heading = dup.content.heading + ' (Copy)';
+          dup.order = list.length + 1;
+          list.push(dup);
+          uiState.editingCustomSecId = dup.id;
+          await saveDraft(ctx, { custom_sections: list }, 'Duplicated section in Draft');
+        };
+      });
+
+      root.querySelectorAll('.cms-cs-del').forEach(b => {
+        b.onclick = async () => {
+          if (!confirm('Delete this custom section from Draft?')) return;
+          const list = clone(cms.draft?.custom_sections || []).filter(x => x.id !== b.dataset.id);
+          if (uiState.editingCustomSecId === b.dataset.id) uiState.editingCustomSecId = '';
+          await saveDraft(ctx, { custom_sections: list }, 'Custom section deleted from Draft');
+        };
+      });
+
+      root.querySelectorAll('.cms-cs-mv').forEach(b => {
+        b.onclick = async () => {
+          const list = clone(cms.draft?.custom_sections || []).sort((a, b2) => Number(a.order || 0) - Number(b2.order || 0));
+          const idx = list.findIndex(x => x.id === b.dataset.id);
+          const dir = Number(b.dataset.d);
+          if (idx < 0 || idx + dir < 0 || idx + dir >= list.length) return;
+          const [moved] = list.splice(idx, 1);
+          list.splice(idx + dir, 0, moved);
+          list.forEach((x, i) => { x.order = i + 1; });
+          await saveDraft(ctx, { custom_sections: list }, 'Section order updated in Draft');
+        };
+      });
+
+      const csForm = document.getElementById('cms-cs-form');
+      if (csForm) {
+        const readFormIntoSection = () => {
+          const list = clone(cms.draft?.custom_sections || []);
+          const idx = list.findIndex(x => x.id === uiState.editingCustomSecId);
+          if (idx < 0) return null;
+          const f = csForm;
+          const imgs = [...csForm.querySelectorAll('.cs-img-url')].map((inp, ii) => ({
+            url: inp.value.trim(),
+            caption: csForm.querySelectorAll('.cs-img-cap')[ii]?.value.trim() || '',
+            alt: csForm.querySelectorAll('.cs-img-alt')[ii]?.value.trim() || ''
+          })).filter(x => x.url);
+          list[idx] = {
+            ...list[idx],
+            target_page: f.target_page.value,
+            position: f.position.value,
+            visible: f.visible.checked,
+            layout_type: f.layout_type.value,
+            image_layout: f.image_layout.value,
+            content: {
+              ...list[idx].content,
+              eyebrow: f.eyebrow.value.trim(),
+              heading: f.heading.value.trim(),
+              subheading: f.subheading.value.trim(),
+              text: f.text.value,
+              images: imgs,
+              primary_btn_text: f.primary_btn_text.value.trim(),
+              primary_btn_url: f.primary_btn_url.value.trim(),
+              primary_btn_target: f.primary_btn_target.value,
+              secondary_btn_text: f.secondary_btn_text.value.trim(),
+              secondary_btn_url: f.secondary_btn_url.value.trim(),
+              secondary_btn_target: f.secondary_btn_target.value
+            },
+            design: {
+              ...list[idx].design,
+              bg_color: f.bg_color.value.trim(),
+              bg_gradient: f.bg_gradient.value.trim(),
+              bg_image: f.bg_image.value.trim(),
+              font_family: f.font_family.value,
+              text_align: f.text_align.value,
+              heading_font_size: f.heading_font_size.value.trim(),
+              text_font_size: f.text_font_size.value.trim(),
+              heading_color: f.heading_color.value.trim(),
+              text_color: f.text_color.value.trim(),
+              width: f.width.value.trim(),
+              max_width: f.max_width.value.trim(),
+              min_height: f.min_height.value.trim(),
+              height: f.height.value.trim(),
+              pt: f.pt.value.trim(),
+              pb: f.pb.value.trim(),
+              pl: f.pl.value.trim(),
+              pr: f.pr.value.trim(),
+              gap: f.gap.value.trim(),
+              columns_desktop: f.columns_desktop.value.trim(),
+              columns_tablet: f.columns_tablet.value.trim(),
+              columns_mobile: f.columns_mobile.value.trim(),
+              image_width: f.image_width.value.trim(),
+              image_height: f.image_height.value.trim(),
+              image_aspect: f.image_aspect.value.trim(),
+              image_fit: f.image_fit.value,
+              image_radius: f.image_radius.value.trim(),
+              image_align: f.image_align.value,
+              btn_bg: f.btn_bg.value.trim(),
+              btn_text: f.btn_text.value.trim(),
+              btn_hover_bg: f.btn_hover_bg.value.trim(),
+              btn_radius: f.btn_radius.value.trim(),
+              btn_border_color: f.btn_border_color.value.trim(),
+              reverse_split: f.reverse_split.checked,
+              tablet: { pt: f.tab_pt.value.trim(), pb: f.tab_pb.value.trim(), min_height: '', text_align: '' },
+              mobile: { pt: f.mob_pt.value.trim(), pb: f.mob_pb.value.trim(), min_height: '', text_align: '' }
+            }
+          };
+          return list;
+        };
+
+        const csPickBg = document.getElementById('cms-cs-pick-bg');
+        if (csPickBg) csPickBg.onclick = () => ctx.openMediaPicker(u => { document.getElementById('cms-cs-bgimg').value = u; }, 'banners');
+
+        const csPickImg = document.getElementById('cms-cs-pick-img');
+        if (csPickImg) {
+          csPickImg.onclick = () => ctx.openMediaPicker(async u => {
+            const list = readFormIntoSection();
+            if (!list) return;
+            const item = list.find(x => x.id === uiState.editingCustomSecId);
+            item.content.images.push({ url: u, alt: '', caption: '' });
+            await saveDraft(ctx, { custom_sections: list }, 'Added image to custom section Draft');
+          }, 'banners');
+        }
+
+        const csUpImg = document.getElementById('cms-cs-up-img');
+        if (csUpImg) {
+          csUpImg.onchange = async () => {
+            if (!csUpImg.files?.length) return;
+            const fd = new FormData();
+            fd.append('folder', 'design');
+            for (const file of csUpImg.files) fd.append('files', file);
+            try {
+              const up = await ctx.api('/api/admin/media/upload', { method: 'POST', body: fd });
+              const list = readFormIntoSection();
+              if (!list) return;
+              const item = list.find(x => x.id === uiState.editingCustomSecId);
+              (up.files || []).forEach(f => { if (f.url) item.content.images.push({ url: f.url, alt: '', caption: '' }); });
+              await saveDraft(ctx, { custom_sections: list }, 'Uploaded images added to section Draft');
+            } catch (err) { ctx.toast(err.message, true); }
+          };
+        }
+
+        csForm.querySelectorAll('.cs-img-del').forEach(b => {
+          b.onclick = async () => {
+            const list = readFormIntoSection();
+            if (!list) return;
+            const item = list.find(x => x.id === uiState.editingCustomSecId);
+            item.content.images.splice(Number(b.dataset.ii), 1);
+            await saveDraft(ctx, { custom_sections: list }, 'Image removed from section Draft');
+          };
+        });
+
+        csForm.onsubmit = async e => {
+          e.preventDefault();
+          const list = readFormIntoSection();
+          if (list) await saveDraft(ctx, { custom_sections: list }, 'Custom section saved to Draft');
+        };
+      }
+
       const sel = document.getElementById('cms-sec-select');
       sel.onchange = () => { uiState.secKey = sel.value; ctx.render(); };
       document.getElementById('cms-reset-sec').onclick = async () => {
@@ -1278,17 +1909,51 @@
                 overlay_color: f.overlay_color.value.trim(),
                 overlay_opacity: f.overlay_opacity.value.trim(),
                 bg_blur: f.bg_blur.value.trim(),
+                font_family: f.font_family.value,
+                heading_font_size: f.heading_font_size.value.trim(),
+                text_font_size: f.text_font_size.value.trim(),
                 text_color: f.text_color.value.trim(),
                 heading_color: f.heading_color.value.trim(),
                 paragraph_color: f.paragraph_color.value.trim(),
                 link_color: f.link_color.value.trim(),
+                btn_bg: f.btn_bg.value.trim(),
+                btn_text: f.btn_text.value.trim(),
+                btn_hover_bg: f.btn_hover_bg.value.trim(),
+                btn_radius: f.btn_radius.value.trim(),
+                btn_border_color: f.btn_border_color.value.trim(),
                 border_radius: f.border_radius.value.trim(),
                 box_shadow: f.box_shadow.value.trim()
               },
               layout: {
+                style_variant: f.style_variant.value,
+                image_layout: f.image_layout.value,
+                cols_desktop: f.cols_desktop.value.trim(),
+                cols_tablet: f.cols_tablet.value.trim(),
+                cols_mobile: f.cols_mobile.value.trim(),
+                img_width: f.img_width.value.trim(),
+                img_height: f.img_height.value.trim(),
+                img_aspect: f.img_aspect.value.trim(),
+                img_fit: f.img_fit.value,
+                img_radius: f.img_radius.value.trim(),
+                img_align: f.img_align.value,
+                img_gap: f.img_gap.value.trim(),
+                width: f.width.value.trim(),
+                height: f.height.value.trim(),
                 pt: f.pt.value.trim(), pb: f.pb.value.trim(), pl: f.pl.value.trim(), pr: f.pr.value.trim(),
                 mt: f.mt.value.trim(), mb: f.mb.value.trim(), col_gap: f.col_gap.value.trim(), row_gap: f.row_gap.value.trim(),
-                max_width: f.max_width.value.trim(), min_height: f.min_height.value.trim(), align_h: f.align_h.value
+                max_width: f.max_width.value.trim(), min_height: f.min_height.value.trim(), align_h: f.align_h.value,
+                tablet: {
+                  pt: f.tab_pt.value.trim(),
+                  pb: f.tab_pb.value.trim(),
+                  min_height: f.tab_mh.value.trim(),
+                  align_h: f.tab_align.value
+                },
+                mobile: {
+                  pt: f.mob_pt.value.trim(),
+                  pb: f.mob_pb.value.trim(),
+                  min_height: f.mob_mh.value.trim(),
+                  align_h: f.mob_align.value
+                }
               },
               animation: {
                 preset: f.anim_preset.value,

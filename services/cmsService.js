@@ -79,6 +79,35 @@ const CMS_SECTIONS_CATALOG = [
   { key: 'footer_main', page: 'Footer – Images Only', label: 'Footer Container', selector: 'footer' }
 ];
 
+const IMAGE_DISPLAY_LAYOUTS = [
+  { id: 'default', label: 'Original Layout' },
+  { id: 'grid', label: 'Grid Layout' },
+  { id: 'horizontal_scroll', label: 'Horizontal Scrolling' },
+  { id: 'vertical_scroll', label: 'Vertical Scrolling' },
+  { id: 'carousel', label: 'Image Carousel / Slider' },
+  { id: 'masonry', label: 'Masonry Layout' },
+  { id: 'full_width', label: 'Full-width Image Display' }
+];
+
+const SECTION_STYLE_VARIANTS = [
+  { id: 'default', label: 'Original Design' },
+  { id: 'centered', label: 'Centered Editorial' },
+  { id: 'left_aligned', label: 'Left-Aligned Clean' },
+  { id: 'boxed', label: 'Framed Card Container' },
+  { id: 'full_bleed', label: 'Full-Width Band' },
+  { id: 'compact', label: 'Compact Spacing' },
+  { id: 'reverse_split', label: 'Reversed Split Order' }
+];
+
+const CUSTOM_SECTION_TEMPLATES = [
+  { id: 'hero_banner', label: 'Hero / Editorial Banner' },
+  { id: 'split_media', label: 'Text + Image Split Section' },
+  { id: 'image_gallery', label: 'Image Gallery / Showcase' },
+  { id: 'feature_cards', label: 'Feature / Jewellery Cards Grid' },
+  { id: 'cta_band', label: 'Promotional CTA Banner' },
+  { id: 'rich_content', label: 'Rich Text & Story Block' }
+];
+
 const PAGE_GROUPS = [
   'Home Page',
   'About Us Page',
@@ -310,15 +339,22 @@ function getDefaultCmsConfig() {
         bg_color: '', bg_gradient: '', bg_image: '', bg_position: 'center center', bg_size: 'cover',
         bg_repeat: 'no-repeat', bg_attachment: 'scroll', overlay_color: '', overlay_opacity: '0',
         bg_blur: '0', text_color: '', heading_color: '', paragraph_color: '', link_color: '',
-        btn_bg: '', btn_text: '', border_color: '', border_width: '', border_style: 'none',
+        font_family: '', heading_font_size: '', text_font_size: '',
+        btn_bg: '', btn_text: '', btn_hover_bg: '', btn_hover_text: '', btn_radius: '', btn_border_color: '',
+        border_color: '', border_width: '', border_style: 'none',
         border_radius: '', outline: '', outline_offset: '', box_shadow: '', text_shadow: ''
       },
       layout: {
+        style_variant: 'default',
+        image_layout: 'default',
+        cols_desktop: '', cols_tablet: '', cols_mobile: '',
+        img_width: '', img_height: '', img_aspect: '', img_fit: '', img_radius: '', img_align: '', img_gap: '',
         width: '', max_width: '', min_height: '', height: '',
         pt: '', pb: '', pl: '', pr: '', mt: '', mb: '',
         col_gap: '', row_gap: '', content_width: '',
         align_h: '', align_v: '', img_position: '', text_position: '',
-        tablet: {}, mobile: {}
+        tablet: { pt: '', pb: '', min_height: '', align_h: '' },
+        mobile: { pt: '', pb: '', min_height: '', align_h: '' }
       },
       animation: {
         preset: 'default', duration: '', delay: '', speed: '', direction: '',
@@ -328,6 +364,7 @@ function getDefaultCmsConfig() {
   }
 
   return {
+    custom_sections: [],
     colors: {
       primary: '#3b0021',
       secondary: '#5a0a35',
@@ -1047,6 +1084,15 @@ function findImageReferences(targetUrl) {
         refs.push({ type: `cms_${row.status}_bg`, id: secKey, label: `CMS ${row.status.toUpperCase()} Section Bg (${secKey})` });
       }
     }
+    (Array.isArray(cfg.custom_sections) ? cfg.custom_sections : []).forEach((cs, idx) => {
+      if (cs?.design?.bg_image && matches(cs.design.bg_image)) {
+        refs.push({ type: `cms_${row.status}_csec_bg`, id: cs.id || idx, label: `CMS ${row.status.toUpperCase()} Custom Section Bg (${cs.content?.heading || idx + 1})` });
+      }
+      (Array.isArray(cs?.content?.images) ? cs.content.images : []).forEach((im, gi) => {
+        const u = typeof im === 'string' ? im : im?.url;
+        if (matches(u)) refs.push({ type: `cms_${row.status}_csec_img`, id: `${cs.id || idx}_${gi}`, label: `CMS ${row.status.toUpperCase()} Section Image (${cs.content?.heading || idx + 1})` });
+      });
+    });
   });
 
   // Deduplicate by type+id+label
@@ -1188,6 +1234,104 @@ function sanitizeIncomingCmsConfig(incoming, baseConfig) {
     next.videos.about_hero_muted = next.videos.about_hero_muted !== false;
     next.videos.about_hero_loop = next.videos.about_hero_loop !== false;
     next.videos.about_hero_controls = Boolean(next.videos.about_hero_controls);
+  }
+
+  // Normalize & sanitize custom CMS sections (Add/Edit/Duplicate/Reorder/Delete sections on any page)
+  if (Array.isArray(next.custom_sections)) {
+    const safeUrl = u => {
+      const s = String(u || '').trim();
+      if (!s || /^(javascript|vbscript):/i.test(s)) return '';
+      return s.slice(0, 600);
+    };
+    const safeStr = (s, max = 80) => String(s || '').trim().slice(0, max);
+    next.custom_sections = next.custom_sections.slice(0, 60).map((cs, idx) => {
+      const c = (cs && typeof cs === 'object') ? cs : {};
+      const cnt = (c.content && typeof c.content === 'object') ? c.content : {};
+      const des = (c.design && typeof c.design === 'object') ? c.design : {};
+      const tab = (des.tablet && typeof des.tablet === 'object') ? des.tablet : {};
+      const mob = (des.mobile && typeof des.mobile === 'object') ? des.mobile : {};
+      const imgs = (Array.isArray(cnt.images) ? cnt.images : []).slice(0, 24).map(im => {
+        if (typeof im === 'string') return { url: safeUrl(im), alt: '', title: '', caption: '' };
+        return {
+          url: safeUrl(im?.url),
+          alt: safeStr(im?.alt, 140),
+          title: safeStr(im?.title, 120),
+          caption: safeStr(im?.caption, 240),
+          link_url: safeUrl(im?.link_url)
+        };
+      }).filter(im => im.url);
+      return {
+        id: safeStr(c.id || `csec_${Date.now()}_${idx}`, 64),
+        target_page: ['home', 'about', 'shop', 'collections', 'contact', 'product', 'all'].includes(c.target_page) ? c.target_page : 'home',
+        position: safeStr(c.position || 'bottom', 64),
+        order: Number.isFinite(Number(c.order)) ? Number(c.order) : idx + 1,
+        visible: c.visible !== false,
+        layout_type: CUSTOM_SECTION_TEMPLATES.some(t => t.id === c.layout_type) ? c.layout_type : 'content_banner',
+        image_layout: IMAGE_DISPLAY_LAYOUTS.some(l => l.id === c.image_layout) ? c.image_layout : 'grid',
+        content: {
+          eyebrow: safeStr(cnt.eyebrow, 120),
+          heading: sanitizeRichHtml(cnt.heading || ''),
+          subheading: safeStr(cnt.subheading, 200),
+          text: sanitizeRichHtml(cnt.text || ''),
+          images: imgs,
+          primary_btn_text: safeStr(cnt.primary_btn_text, 80),
+          primary_btn_url: safeUrl(cnt.primary_btn_url),
+          primary_btn_target: cnt.primary_btn_target === '_blank' ? '_blank' : '_self',
+          secondary_btn_text: safeStr(cnt.secondary_btn_text, 80),
+          secondary_btn_url: safeUrl(cnt.secondary_btn_url),
+          secondary_btn_target: cnt.secondary_btn_target === '_blank' ? '_blank' : '_self'
+        },
+        design: {
+          bg_color: safeStr(des.bg_color, 60),
+          bg_gradient: safeStr(des.bg_gradient, 260),
+          bg_image: safeUrl(des.bg_image),
+          bg_size: safeStr(des.bg_size || 'cover', 30),
+          bg_position: safeStr(des.bg_position || 'center center', 40),
+          font_family: safeStr(des.font_family, 80),
+          heading_font_size: safeStr(des.heading_font_size, 30),
+          text_font_size: safeStr(des.text_font_size, 30),
+          heading_color: safeStr(des.heading_color, 60),
+          text_color: safeStr(des.text_color, 60),
+          text_align: ['left', 'center', 'right'].includes(des.text_align) ? des.text_align : 'center',
+          width: safeStr(des.width, 30),
+          max_width: safeStr(des.max_width, 30),
+          min_height: safeStr(des.min_height, 30),
+          height: safeStr(des.height, 30),
+          pt: safeStr(des.pt, 24),
+          pb: safeStr(des.pb, 24),
+          pl: safeStr(des.pl, 24),
+          pr: safeStr(des.pr, 24),
+          gap: safeStr(des.gap, 24),
+          image_width: safeStr(des.image_width, 24),
+          image_height: safeStr(des.image_height, 24),
+          image_aspect: safeStr(des.image_aspect, 24),
+          image_fit: ['cover', 'contain', 'fill'].includes(des.image_fit) ? des.image_fit : 'cover',
+          image_radius: safeStr(des.image_radius, 24),
+          image_align: ['left', 'center', 'right'].includes(des.image_align) ? des.image_align : 'center',
+          columns_desktop: safeStr(des.columns_desktop || '3', 10),
+          columns_tablet: safeStr(des.columns_tablet || '2', 10),
+          columns_mobile: safeStr(des.columns_mobile || '1', 10),
+          btn_bg: safeStr(des.btn_bg, 60),
+          btn_text: safeStr(des.btn_text, 60),
+          btn_hover_bg: safeStr(des.btn_hover_bg, 60),
+          btn_radius: safeStr(des.btn_radius, 24),
+          btn_border_color: safeStr(des.btn_border_color, 60),
+          reverse_split: Boolean(des.reverse_split),
+          tablet: {
+            pt: safeStr(tab.pt, 24),
+            pb: safeStr(tab.pb, 24),
+            min_height: safeStr(tab.min_height, 24),
+            text_align: ['left', 'center', 'right', ''].includes(tab.text_align) ? (tab.text_align || '') : ''
+          },
+          mobile: {
+            pt: safeStr(mob.pt, 24),
+            pb: safeStr(mob.pb, 24),
+            min_height: safeStr(mob.min_height, 24),
+            text_align: ['left', 'center', 'right', ''].includes(mob.text_align) ? (mob.text_align || '') : ''
+          }
+        }
+      };
+    });
   }
 
   return next;
@@ -1483,6 +1627,9 @@ function getCmsState() {
     detected_images: detectAllWebsiteImages(draft),
     page_groups: PAGE_GROUPS,
     sections_catalog: CMS_SECTIONS_CATALOG,
+    image_display_layouts: IMAGE_DISPLAY_LAYOUTS,
+    section_style_variants: SECTION_STYLE_VARIANTS,
+    custom_section_templates: CUSTOM_SECTION_TEMPLATES,
     available_fonts: AVAILABLE_FONTS,
     animation_presets: ANIMATION_PRESETS,
     button_links: getButtonLinks()
