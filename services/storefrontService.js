@@ -8,11 +8,9 @@ const DEFAULT_PRODUCT_DETAIL_VISIBILITY = {
   category: true,
   purity: true,
   sku: true,
-  style: false
-};
-const DEFAULT_CATEGORY_VISIBILITY = {
-  stock: false,
-  gram: true
+  weight: true,
+  style: false,
+  stock: false
 };
 
 function normalizeSocialLinks(raw = {}) {
@@ -37,39 +35,13 @@ function normalizeSocialLinks(raw = {}) {
 
 function normalizeProductDetailVisibility(raw = {}) {
   const r = (raw && typeof raw === 'object') ? raw : {};
-  const rawByCat = (r.by_category && typeof r.by_category === 'object') ? r.by_category : {};
-  // Legacy fallback only when migrating a category that has no per-category setting yet
-  const legacyStock = r.stock !== undefined ? Boolean(r.stock) : DEFAULT_CATEGORY_VISIBILITY.stock;
-  const legacyGram = r.weight !== undefined ? Boolean(r.weight) : DEFAULT_CATEGORY_VISIBILITY.gram;
-
-  const byCategory = {};
-  let catIds = [];
-  try {
-    catIds = db.prepare('SELECT id FROM categories ORDER BY display_order ASC, id ASC').all().map(c => String(c.id));
-  } catch {
-    catIds = [];
-  }
-  const catIdSet = new Set(catIds);
-  for (const [k, v] of Object.entries(rawByCat)) {
-    if (v && typeof v === 'object' && (!catIdSet.size || catIdSet.has(String(k)))) {
-      byCategory[String(k)] = {
-        stock: v.stock !== undefined ? Boolean(v.stock) : DEFAULT_CATEGORY_VISIBILITY.stock,
-        gram: v.gram !== undefined ? Boolean(v.gram) : (v.weight !== undefined ? Boolean(v.weight) : DEFAULT_CATEGORY_VISIBILITY.gram)
-      };
-    }
-  }
-  for (const cid of catIds) {
-    if (!byCategory[cid]) {
-      byCategory[cid] = { stock: legacyStock, gram: legacyGram };
-    }
-  }
-
   return {
     category: r.category !== undefined ? Boolean(r.category) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.category,
     purity: r.purity !== undefined ? Boolean(r.purity) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.purity,
     sku: r.sku !== undefined ? Boolean(r.sku) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.sku,
+    weight: r.weight !== undefined ? Boolean(r.weight) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.weight,
     style: r.style !== undefined ? Boolean(r.style) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.style,
-    by_category: byCategory
+    stock: r.stock !== undefined ? Boolean(r.stock) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.stock
   };
 }
 
