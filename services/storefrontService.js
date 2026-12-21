@@ -1,7 +1,7 @@
 const { db } = require('../db/database');
 const { getLatestRate, getRateApiConfig, getRateCategories, getLatestRateMeta } = require('./ratesService');
 const { getPublicRazorpayInfo } = require('./razorpayService');
-const { getStoreSettings, calculateProductPricing, parseVariants } = require('./pricingService');
+const { getStoreSettings, computeProductPricingSync, parseVariants } = require('./pricingService');
 
 const DEFAULT_MARQUEE_TEXT = 'Sales between 10:30 AM and 8:30 PM will be invoiced on the same day. Purchases made after 8:30 PM will be accounted for the next day.';
 const DEFAULT_PRODUCT_DETAIL_VISIBILITY = {
@@ -55,8 +55,8 @@ function normalizeHeaderConfig(raw = {}) {
   };
 }
 
-function getAllWebsiteContent() {
-  const rows = db.prepare('SELECT key, value_json FROM website_content').all();
+async function getAllWebsiteContent() {
+  const rows = await db.all('SELECT `key`, value_json FROM website_content');
   const out = {};
   for (const r of rows) {
     try {
@@ -71,12 +71,14 @@ function getAllWebsiteContent() {
   return out;
 }
 
-function setWebsiteContent(key, value) {
-  db.prepare(`
-    INSERT INTO website_content (key, value_json, updated_at)
-    VALUES (?, ?, datetime('now'))
-    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')
-  `).run(key, JSON.stringify(value));
+async function setWebsiteContent(key, value) {
+  await db.run(
+    `INSERT INTO website_content (\`key\`, value_json, updated_at)
+     VALUES (?, ?, NOW())
+     ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = NOW()`,
+    key,
+    JSON.stringify(value)
+  );
 }
 
 function sanitizeCustomCss(raw = '') {
@@ -124,7 +126,7 @@ function formatProductRow(row, imageRows, latestRate = null, storeSettings = nul
   }
 
   const variants = parseVariants(row.variants_json);
-  const pricing = calculateProductPricing(row, latestRate, storeSettings);
+  const pricing = computeProductPricingSync(row, latestRate, storeSettings);
   const effectivePrice = pricing.unit_price;
 
   return {
@@ -176,7 +178,7 @@ function formatProductRow(row, imageRows, latestRate = null, storeSettings = nul
   };
 }
 
-function getProducts(opts = {}) {
+async function getProducts(opts = {}) {
   const {
     publishedOnly = false,
     categoryId = null,
@@ -222,12 +224,12 @@ function getProducts(opts = {}) {
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY p.id ASC
   `;
-  const rows = db.prepare(sql).all(...params);
+  const rows = await db.all(sql, ...params);
   if (!rows.length) return [];
 
-  const imgRows = db.prepare(`
-    SELECT * FROM product_images ORDER BY product_id ASC, is_featured DESC, sort_order ASC, id ASC
-  `).all();
+  const imgRows = await db.all(
+    'SELECT * FROM product_images ORDER BY product_id ASC, is_featured DESC, sort_order ASC, id ASC'
+  );
 
   const imgMap = new Map();
   for (const im of imgRows) {
@@ -235,35 +237,38 @@ function getProducts(opts = {}) {
     imgMap.get(im.product_id).push(im);
   }
 
-  const latestRate = getLatestRate();
-  const storeSettings = getStoreSettings();
+  const [latestRate, storeSettings] = await Promise.all([getLatestRate(), getStoreSettings()]);
   return rows.map(r => formatProductRow(r, imgMap.get(r.id), latestRate, storeSettings));
 }
 
-function findProductByAnyId(idOrLegacy) {
+async function findProductByAnyId(idOrLegacy) {
   const str = String(idOrLegacy || '').trim();
   if (!str) return null;
-  const row = db.prepare(`
-    SELECT p.*, c.name AS category_name
-    FROM products p
-    JOIN categories c ON c.id = p.category_id
-    WHERE p.legacy_id = ? OR CAST(p.id AS TEXT) = ?
-    LIMIT 1
-  `).get(str, str);
+  const row = await db.get(
+    `SELECT p.*, c.name AS category_name
+     FROM products p
+     JOIN categories c ON c.id = p.category_id
+     WHERE p.legacy_id = ? OR CAST(p.id AS CHAR) = ?
+     LIMIT 1`,
+    str,
+    str
+  );
   if (!row) return null;
-  const imgs = db.prepare(`
-    SELECT * FROM product_images WHERE product_id = ? ORDER BY is_featured DESC, sort_order ASC, id ASC
-  `).all(row.id);
-  return formatProductRow(row, imgs, getLatestRate(), getStoreSettings());
+  const [imgs, latestRate, storeSettings] = await Promise.all([
+    db.all('SELECT * FROM product_images WHERE product_id = ? ORDER BY is_featured DESC, sort_order ASC, id ASC', row.id),
+    getLatestRate(),
+    getStoreSettings()
+  ]);
+  return formatProductRow(row, imgs, latestRate, storeSettings);
 }
 
-function getCategories({ activeOnly = false } = {}) {
-  const rows = db.prepare(`
-    SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
-    FROM categories c
-    ${activeOnly ? 'WHERE c.is_active = 1' : ''}
-    ORDER BY c.display_order ASC, c.id ASC
-  `).all();
+async function getCategories({ activeOnly = false } = {}) {
+  const rows = await db.all(
+    `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
+     FROM categories c
+     ${activeOnly ? 'WHERE c.is_active = 1' : ''}
+     ORDER BY c.display_order ASC, c.id ASC`
+  );
   return rows.map(c => ({
     id: c.id,
     name: c.name,
@@ -275,22 +280,21 @@ function getCategories({ activeOnly = false } = {}) {
     img: c.banner_image || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
     display_order: c.display_order,
     is_active: !!c.is_active,
-    product_count: c.product_count,
+    product_count: Number(c.product_count || 0),
     created_at: c.created_at,
     updated_at: c.updated_at
   }));
 }
 
-function getCollections({ activeOnly = false } = {}) {
-  const rows = db.prepare(`
-    SELECT * FROM collections
-    ${activeOnly ? 'WHERE is_active = 1' : ''}
-    ORDER BY display_order ASC, id ASC
-  `).all();
-  return rows;
+async function getCollections({ activeOnly = false } = {}) {
+  return db.all(
+    `SELECT * FROM collections
+     ${activeOnly ? 'WHERE is_active = 1' : ''}
+     ORDER BY display_order ASC, id ASC`
+  );
 }
 
-function getCuratedCollections({ visibleOnly = false, search = null } = {}) {
+async function getCuratedCollections({ visibleOnly = false, search = null } = {}) {
   const where = [];
   const params = [];
   if (visibleOnly) where.push('is_visible = 1');
@@ -299,20 +303,21 @@ function getCuratedCollections({ visibleOnly = false, search = null } = {}) {
     const q = `%${String(search).trim()}%`;
     params.push(q, q, q);
   }
-  const cols = db.prepare(`
-    SELECT * FROM curated_collections
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY display_order ASC, id ASC
-  `).all(...params);
+  const cols = await db.all(
+    `SELECT * FROM curated_collections
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+     ORDER BY display_order ASC, id ASC`,
+    ...params
+  );
   if (!cols.length) return [];
 
-  const relRows = db.prepare(`
-    SELECT ccp.collection_id, ccp.product_id, p.legacy_id, p.is_published
-    FROM curated_collection_products ccp
-    JOIN products p ON p.id = ccp.product_id
-    ${visibleOnly ? 'WHERE p.is_published = 1' : ''}
-    ORDER BY ccp.sort_order ASC, ccp.added_at ASC
-  `).all();
+  const relRows = await db.all(
+    `SELECT ccp.collection_id, ccp.product_id, p.legacy_id, p.is_published
+     FROM curated_collection_products ccp
+     JOIN products p ON p.id = ccp.product_id
+     ${visibleOnly ? 'WHERE p.is_published = 1' : ''}
+     ORDER BY ccp.sort_order ASC, ccp.added_at ASC`
+  );
 
   const relMap = new Map();
   for (const r of relRows) {
@@ -343,12 +348,12 @@ function getCuratedCollections({ visibleOnly = false, search = null } = {}) {
   });
 }
 
-function getNavMenus({ visibleOnly = false } = {}) {
-  const rows = db.prepare(`
-    SELECT * FROM nav_menus
-    ${visibleOnly ? 'WHERE is_visible = 1' : ''}
-    ORDER BY display_order ASC, id ASC
-  `).all();
+async function getNavMenus({ visibleOnly = false } = {}) {
+  const rows = await db.all(
+    `SELECT * FROM nav_menus
+     ${visibleOnly ? 'WHERE is_visible = 1' : ''}
+     ORDER BY display_order ASC, id ASC`
+  );
 
   const map = new Map();
   const roots = [];
@@ -378,12 +383,12 @@ function getNavMenus({ visibleOnly = false } = {}) {
   return roots;
 }
 
-function getCustomPages({ publishedOnly = false } = {}) {
-  const rows = db.prepare(`
-    SELECT * FROM custom_pages
-    ${publishedOnly ? "WHERE status = 'published'" : ''}
-    ORDER BY id DESC
-  `).all();
+async function getCustomPages({ publishedOnly = false } = {}) {
+  const rows = await db.all(
+    `SELECT * FROM custom_pages
+     ${publishedOnly ? "WHERE status = 'published'" : ''}
+     ORDER BY id DESC`
+  );
   return rows.map(r => {
     let sections = [];
     let design = {};
@@ -405,12 +410,11 @@ function getCustomPages({ publishedOnly = false } = {}) {
   });
 }
 
-function logActivity({ admin = null, action, entityType = '', entityId = '', details = '', ip = '' }) {
+async function logActivity({ admin = null, action, entityType = '', entityId = '', details = '', ip = '' }) {
   try {
-    db.prepare(`
-      INSERT INTO activity_logs (admin_id, admin_name, admin_email, action, entity_type, entity_id, details, ip)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    await db.run(
+      `INSERT INTO activity_logs (admin_id, admin_name, admin_email, action, entity_type, entity_id, details, ip)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       admin?.id || null,
       admin?.name || 'System',
       admin?.email || '',
@@ -425,12 +429,12 @@ function logActivity({ admin = null, action, entityType = '', entityId = '', det
   }
 }
 
-function getShowrooms({ activeOnly = false } = {}) {
-  const rows = db.prepare(`
-    SELECT * FROM showrooms
-    ${activeOnly ? 'WHERE is_active = 1' : ''}
-    ORDER BY is_primary DESC, display_order ASC, id ASC
-  `).all();
+async function getShowrooms({ activeOnly = false } = {}) {
+  const rows = await db.all(
+    `SELECT * FROM showrooms
+     ${activeOnly ? 'WHERE is_active = 1' : ''}
+     ORDER BY is_primary DESC, display_order ASC, id ASC`
+  );
   return rows.map(r => ({
     ...r,
     is_primary: !!r.is_primary,
@@ -438,12 +442,12 @@ function getShowrooms({ activeOnly = false } = {}) {
   }));
 }
 
-function getButtonLinks({ enabledOnly = false } = {}) {
-  const rows = db.prepare(`
-    SELECT * FROM button_links
-    ${enabledOnly ? 'WHERE is_enabled = 1' : ''}
-    ORDER BY page_name ASC, display_order ASC, id ASC
-  `).all();
+async function getButtonLinks({ enabledOnly = false } = {}) {
+  const rows = await db.all(
+    `SELECT * FROM button_links
+     ${enabledOnly ? 'WHERE is_enabled = 1' : ''}
+     ORDER BY page_name ASC, display_order ASC, id ASC`
+  );
   return rows.map(r => ({
     ...r,
     is_enabled: !!r.is_enabled,
@@ -451,53 +455,71 @@ function getButtonLinks({ enabledOnly = false } = {}) {
   }));
 }
 
-function getStorefrontPayload(options = {}) {
-  const categories = getCategories({ activeOnly: true });
-  const collections = getCollections({ activeOnly: true }).map(c => c.name);
-  const products = getProducts({ publishedOnly: true });
-  const latestRate = getLatestRate();
-  const rateConfig = getRateApiConfig();
-  const rateCategories = getRateCategories({ activeOnly: true });
-  const rateMeta = getLatestRateMeta();
-  const content = getAllWebsiteContent();
-  const menus = getNavMenus({ visibleOnly: true });
-  const curatedCollections = getCuratedCollections({ visibleOnly: true });
-  const pages = getCustomPages({ publishedOnly: true });
-  const showrooms = getShowrooms({ activeOnly: true });
-  const storeSettings = getStoreSettings();
+async function getStorefrontPayload(options = {}) {
+  const [
+    categories,
+    rawCollections,
+    products,
+    latestRate,
+    rateConfig,
+    rateCategories,
+    rateMeta,
+    content,
+    menus,
+    curatedCollections,
+    pages,
+    showrooms,
+    storeSettings,
+    allButtons
+  ] = await Promise.all([
+    getCategories({ activeOnly: true }),
+    getCollections({ activeOnly: true }),
+    getProducts({ publishedOnly: true }),
+    getLatestRate(),
+    getRateApiConfig(),
+    getRateCategories({ activeOnly: true }),
+    getLatestRateMeta(),
+    getAllWebsiteContent(),
+    getNavMenus({ visibleOnly: true }),
+    getCuratedCollections({ visibleOnly: true }),
+    getCustomPages({ publishedOnly: true }),
+    getShowrooms({ activeOnly: true }),
+    getStoreSettings(),
+    getButtonLinks({ enabledOnly: false })
+  ]);
+  const collections = rawCollections.map(c => c.name);
 
   const waNumbers = (content.whatsapp_numbers || []).filter(w => w.is_active !== false);
   const phoneNumbers = (content.contact_numbers || []).filter(p => p.is_active !== false);
   const emailList = (content.contact_emails || []).filter(e => e.is_active !== false);
-  const allButtons = getButtonLinks({ enabledOnly: false });
   const buttonLinksMap = {};
   for (const b of allButtons) {
     buttonLinksMap[b.button_key] = b;
   }
 
-  const pubRow = db.prepare(`SELECT version_num, config_json, updated_at FROM cms_versions WHERE status = 'published' ORDER BY version_num DESC, id DESC LIMIT 1`).get();
-  const cmsRow = options.preview
-    ? (db.prepare(`SELECT version_num, config_json, updated_at FROM cms_versions WHERE status = 'draft' ORDER BY id DESC LIMIT 1`).get() || pubRow)
-    : pubRow;
+  const [pubRow, draftRow, customFonts, pluginRows] = await Promise.all([
+    db.get("SELECT version_num, config_json, updated_at FROM cms_versions WHERE status = 'published' ORDER BY version_num DESC, id DESC LIMIT 1"),
+    options.preview
+      ? db.get("SELECT version_num, config_json, updated_at FROM cms_versions WHERE status = 'draft' ORDER BY id DESC LIMIT 1")
+      : Promise.resolve(null),
+    db.all('SELECT id, font_name, font_family, file_url, format, font_weight FROM custom_fonts ORDER BY id DESC'),
+    db.all('SELECT slug, name, version, category, config_json FROM plugins WHERE is_active = 1').catch(() => [])
+  ]);
+  const cmsRow = options.preview ? (draftRow || pubRow) : pubRow;
   let cmsConfig = null;
   if (cmsRow?.config_json) {
     try { cmsConfig = JSON.parse(cmsRow.config_json); } catch (_) { cmsConfig = null; }
   }
-  const customFonts = db.prepare(`SELECT id, font_name, font_family, file_url, format, font_weight FROM custom_fonts ORDER BY id DESC`).all();
-  let activePlugins = [];
-  try {
-    activePlugins = db.prepare(`SELECT slug, name, version, category, config_json FROM plugins WHERE is_active = 1`).all().map(pl => {
-      let cfg = {};
-      try { cfg = JSON.parse(pl.config_json || '{}'); } catch {}
-      const safeCfg = {};
-      for (const [k, v] of Object.entries(cfg)) {
-        if (!/secret|password|token|private_key/i.test(k)) safeCfg[k] = v;
-      }
-      return { slug: pl.slug, name: pl.name, version: pl.version, category: pl.category, config: safeCfg };
-    });
-  } catch (_) {
-    activePlugins = [];
-  }
+  const activePlugins = (pluginRows || []).map(pl => {
+    let cfg = {};
+    try { cfg = JSON.parse(pl.config_json || '{}'); } catch {}
+    const safeCfg = {};
+    for (const [k, v] of Object.entries(cfg)) {
+      if (/secret|password|token|private_key/i.test(k)) continue;
+      safeCfg[k] = v;
+    }
+    return { slug: pl.slug, name: pl.name, version: pl.version, category: pl.category, config: safeCfg };
+  });
 
   return {
     cats: categories,

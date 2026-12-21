@@ -14,8 +14,8 @@ const DEFAULT_EMAIL_SETTINGS = {
   attach_invoice_pdf: true
 };
 
-function getEmailSettings() {
-  const row = db.prepare("SELECT value_json FROM website_content WHERE key = 'email_settings'").get();
+async function getEmailSettings() {
+  const row = await db.get("SELECT value_json FROM website_content WHERE `key` = 'email_settings'");
   let parsed = {};
   if (row) {
     try { parsed = JSON.parse(row.value_json); } catch {}
@@ -29,12 +29,11 @@ function getEmailSettings() {
   };
 }
 
-function logEmailAttempt({ event_type, recipient, subject, status, provider_id = '', error_message = '' }) {
+async function logEmailAttempt({ event_type, recipient, subject, status, provider_id = '', error_message = '' }) {
   try {
-    db.prepare(`
-      INSERT INTO email_logs (recipient, subject, event_type, status, provider_id, error_message)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(
+    await db.run(
+      `INSERT INTO email_logs (recipient, subject, event_type, status, provider_id, error_message)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       String(recipient || ''),
       String(subject || ''),
       event_type || 'general',
@@ -57,10 +56,10 @@ async function sendEmail({
   relatedType = '',
   relatedId = 0
 }) {
-  const settings = getEmailSettings();
+  const settings = await getEmailSettings();
   const recipients = (Array.isArray(to) ? to : [to]).filter(e => e && String(e).includes('@'));
   if (!recipients.length) {
-    logEmailAttempt({
+    await logEmailAttempt({
       event_type: eventType,
       recipient: String(to || ''),
       subject,
@@ -73,7 +72,7 @@ async function sendEmail({
   }
 
   if (!settings.enabled) {
-    logEmailAttempt({
+    await logEmailAttempt({
       event_type: eventType,
       recipient: recipients.join(', '),
       subject,
@@ -105,7 +104,7 @@ async function sendEmail({
   // Test hook or real Resend API call
   if (typeof global.__MOCK_RESEND_SENDER === 'function') {
     const mockRes = await global.__MOCK_RESEND_SENDER(payload);
-    logEmailAttempt({
+    await logEmailAttempt({
       event_type: eventType,
       recipient: recipients.join(', '),
       subject,
@@ -118,7 +117,7 @@ async function sendEmail({
   }
 
   if (!apiKey) {
-    logEmailAttempt({
+    await logEmailAttempt({
       event_type: eventType,
       recipient: recipients.join(', '),
       subject,
@@ -142,7 +141,7 @@ async function sendEmail({
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const msg = data.message || `Resend HTTP ${resp.status}`;
-      logEmailAttempt({
+      await logEmailAttempt({
         event_type: eventType,
         recipient: recipients.join(', '),
         subject,
@@ -154,7 +153,7 @@ async function sendEmail({
       return { sent: false, error: msg };
     }
 
-    logEmailAttempt({
+    await logEmailAttempt({
       event_type: eventType,
       recipient: recipients.join(', '),
       subject,
@@ -165,7 +164,7 @@ async function sendEmail({
     });
     return { sent: true, id: data.id };
   } catch (err) {
-    logEmailAttempt({
+    await logEmailAttempt({
       event_type: eventType,
       recipient: recipients.join(', '),
       subject,
@@ -179,7 +178,7 @@ async function sendEmail({
 }
 
 async function sendContactNotificationEmail(enquiry) {
-  const settings = getEmailSettings();
+  const settings = await getEmailSettings();
   const target = settings.business_email;
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e6d7c3;border-radius:8px;overflow:hidden">
@@ -207,8 +206,8 @@ async function sendContactNotificationEmail(enquiry) {
 }
 
 async function sendOrderLifecycleEmail(order, items, eventType = 'order_confirmation', opts = {}) {
-  const settings = getEmailSettings();
-  const store = getStoreSettings();
+  const settings = await getEmailSettings();
+  const store = await getStoreSettings();
   const shouldAttachInvoice = opts.attachInvoice !== false && settings.attach_invoice_pdf !== false;
   const attachments = [];
 
@@ -280,7 +279,7 @@ async function sendOrderLifecycleEmail(order, items, eventType = 'order_confirma
 }
 
 async function sendPasswordResetEmail(customer, resetToken, baseUrl = '') {
-  const store = getStoreSettings();
+  const store = await getStoreSettings();
   const origin = baseUrl || store.website || '';
   const resetLink = origin ? `${origin.replace(/\/+$/, '')}/#/reset-password?token=${encodeURIComponent(resetToken)}` : resetToken;
   const html = `

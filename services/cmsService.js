@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { db } = require('../db/database');
+const { db, toMysqlDateTime } = require('../db/database');
 const {
   getAllWebsiteContent,
   setWebsiteContent,
@@ -249,8 +249,8 @@ function readImageDimensionsAndMeta(imgUrl) {
   }
 }
 
-function buildBaselineContentFromExisting() {
-  const wc = getAllWebsiteContent();
+async function buildBaselineContentFromExisting(existingWc = null) {
+  const wc = existingWc || (await getAllWebsiteContent());
   const aboutContent = (wc.about_content && typeof wc.about_content === 'object') ? wc.about_content : {};
   const aboutText = String(aboutContent.story || wc.about_text || "Since 2003, Shree Devi Jewellers has been your trusted destination for exquisite craftsmanship and timeless beauty. Specializing in gold, silver, and mugappu chain jewellery, we bring you creations that celebrate life's most precious moments.\n\nOur dedication to quality and innovation reflects in every piece, blending traditional artistry with modern elegance to suit your unique style. Whether you're looking for a statement necklace, elegant rings, or custom designs, we promise an unmatched shopping experience.");
   const aboutParts = aboutText.split('\n\n');
@@ -319,8 +319,8 @@ function buildBaselineContentFromExisting() {
   };
 }
 
-function getDefaultCmsConfig() {
-  const wc = getAllWebsiteContent();
+async function getDefaultCmsConfig(existingWc = null) {
+  const wc = existingWc || (await getAllWebsiteContent());
   const hc = (wc.header_config && typeof wc.header_config === 'object') ? wc.header_config : {};
   const fc = Object.assign({}, (wc.footer_content && typeof wc.footer_content === 'object') ? wc.footer_content : {}, (wc.footer_config && typeof wc.footer_config === 'object') ? wc.footer_config : {});
   const appCfg = (wc.appearance_settings && typeof wc.appearance_settings === 'object') ? wc.appearance_settings : {};
@@ -481,7 +481,7 @@ function getDefaultCmsConfig() {
       about_hero_loop: true,
       about_hero_controls: false
     },
-    content: buildBaselineContentFromExisting(),
+    content: await buildBaselineContentFromExisting(wc),
     animations: {
       enabled: true,
       footer_divider_animated: false,
@@ -528,8 +528,8 @@ function normalizeImageSlotOverride(slot) {
  * Automatically discovers every existing image slot across the entire website
  * organized strictly by the 9 required Page Groups.
  */
-function detectAllWebsiteImages(cmsConfig) {
-  const wc = getAllWebsiteContent();
+async function detectAllWebsiteImages(cmsConfig) {
+  const wc = await getAllWebsiteContent();
   const overrides = (cmsConfig && cmsConfig.images) || {};
   const hc = (wc.header_config && typeof wc.header_config === 'object') ? wc.header_config : {};
   const fc = Object.assign({}, (wc.footer_content && typeof wc.footer_content === 'object') ? wc.footer_content : {}, (wc.footer_config && typeof wc.footer_config === 'object') ? wc.footer_config : {});
@@ -552,11 +552,13 @@ function detectAllWebsiteImages(cmsConfig) {
         { title: 'Mugappu Chain', image: 'images/coll-mugappu.jpg' }
       ];
 
-  const categories = db.prepare(`SELECT id, name, slug, banner_image FROM categories ORDER BY display_order ASC, id ASC`).all();
-  const collections = db.prepare(`SELECT id, name, slug, cover_image, banner_image FROM curated_collections ORDER BY display_order ASC, id ASC`).all();
-  const products = db.prepare(`SELECT id, name, legacy_id, sku, category_id, featured_image FROM products ORDER BY id ASC`).all();
-  const customPages = db.prepare(`SELECT id, slug, title, sections_json FROM custom_pages ORDER BY id ASC`).all();
-  const rateCats = db.prepare(`SELECT id, category_name, price_type, image_url FROM rate_categories ORDER BY display_order ASC, id ASC`).all();
+  const [categories, collections, products, customPages, rateCats] = await Promise.all([
+    db.all('SELECT id, name, slug, banner_image FROM categories ORDER BY display_order ASC, id ASC'),
+    db.all('SELECT id, name, slug, cover_image, banner_image FROM curated_collections ORDER BY display_order ASC, id ASC'),
+    db.all('SELECT id, name, legacy_id, sku, category_id, featured_image FROM products ORDER BY id ASC'),
+    db.all('SELECT id, slug, title, sections_json FROM custom_pages ORDER BY id ASC'),
+    db.all('SELECT id, category_name, price_type, image_url FROM rate_categories ORDER BY display_order ASC, id ASC')
+  ]);
 
   const slots = [];
   function pushSlot(def) {
@@ -997,7 +999,7 @@ function detectAllWebsiteImages(cmsConfig) {
  * Checks whether an image URL (with or without leading slash) is actively referenced anywhere
  * across database tables, theme config, or CMS draft/published versions.
  */
-function findImageReferences(targetUrl) {
+async function findImageReferences(targetUrl) {
   const clean = String(targetUrl || '').split('?')[0].trim();
   if (!clean) return [];
   const norm = clean.replace(/^\/+/, '');
@@ -1009,36 +1011,34 @@ function findImageReferences(targetUrl) {
 
   const refs = [];
 
-  // 1. Products (featured_image + product_images)
-  db.prepare(`SELECT id, name, featured_image FROM products`).all().forEach(p => {
+  const [prodRows, piRows, catRows, colRows, rcRows, pgRows, wc, cmsRows] = await Promise.all([
+    db.all('SELECT id, name, featured_image FROM products'),
+    db.all('SELECT pi.product_id, pi.image_url, p.name FROM product_images pi LEFT JOIN products p ON p.id = pi.product_id'),
+    db.all('SELECT id, name, banner_image FROM categories'),
+    db.all('SELECT id, name, cover_image, banner_image FROM curated_collections'),
+    db.all('SELECT id, category_name, image_url FROM rate_categories'),
+    db.all('SELECT id, title, sections_json FROM custom_pages'),
+    getAllWebsiteContent(),
+    db.all("SELECT id, status, config_json FROM cms_versions WHERE status IN ('draft','published')")
+  ]);
+
+  prodRows.forEach(p => {
     if (matches(p.featured_image)) refs.push({ type: 'product', id: p.id, label: `Product: ${p.name} (Featured Image)` });
   });
-  db.prepare(`
-    SELECT pi.product_id, pi.image_url, p.name
-    FROM product_images pi
-    LEFT JOIN products p ON p.id = pi.product_id
-  `).all().forEach(pi => {
+  piRows.forEach(pi => {
     if (matches(pi.image_url)) refs.push({ type: 'product_gallery', id: pi.product_id, label: `Product Gallery: ${pi.name || `#${pi.product_id}`}` });
   });
-
-  // 2. Categories
-  db.prepare(`SELECT id, name, banner_image FROM categories`).all().forEach(c => {
+  catRows.forEach(c => {
     if (matches(c.banner_image)) refs.push({ type: 'category', id: c.id, label: `Category: ${c.name}` });
   });
-
-  // 3. Curated Collections
-  db.prepare(`SELECT id, name, cover_image, banner_image FROM curated_collections`).all().forEach(c => {
+  colRows.forEach(c => {
     if (matches(c.cover_image)) refs.push({ type: 'collection', id: c.id, label: `Collection Cover: ${c.name}` });
     if (matches(c.banner_image)) refs.push({ type: 'collection_banner', id: c.id, label: `Collection Banner: ${c.name}` });
   });
-
-  // 4. Rate categories
-  db.prepare(`SELECT id, category_name, image_url FROM rate_categories`).all().forEach(rc => {
+  rcRows.forEach(rc => {
     if (matches(rc.image_url)) refs.push({ type: 'rate_category', id: rc.id, label: `Rate Icon: ${rc.category_name}` });
   });
-
-  // 5. Custom Pages
-  db.prepare(`SELECT id, title, sections_json FROM custom_pages`).all().forEach(pg => {
+  pgRows.forEach(pg => {
     const secs = safeJsonParse(pg.sections_json, []);
     secs.forEach((s, i) => {
       if (matches(s.image_url)) refs.push({ type: 'custom_page', id: pg.id, label: `Page "${pg.title}" Section ${i + 1}` });
@@ -1046,8 +1046,6 @@ function findImageReferences(targetUrl) {
     });
   });
 
-  // 6. Website content (banners, promo banners, header/footer logos, appearance gallery)
-  const wc = getAllWebsiteContent();
   (Array.isArray(wc.hero_banners) ? wc.hero_banners : []).forEach((b, i) => {
     if (matches(b.i) || matches(b.m)) refs.push({ type: 'hero_banner', id: i + 1, label: `Hero Banner ${i + 1}` });
   });
@@ -1069,8 +1067,7 @@ function findImageReferences(targetUrl) {
     }
   }
 
-  // 7. CMS Versions (draft & published)
-  db.prepare(`SELECT id, status, config_json FROM cms_versions WHERE status IN ('draft','published')`).all().forEach(row => {
+  cmsRows.forEach(row => {
     const cfg = safeJsonParse(row.config_json, {});
     const imgs = cfg.images || {};
     for (const [slotKey, slot] of Object.entries(imgs)) {
@@ -1105,12 +1102,15 @@ function findImageReferences(targetUrl) {
   });
 }
 
-function getAllMediaWithMetadata() {
-  const rows = db.prepare(`SELECT * FROM media_files ORDER BY is_builtin ASC, id DESC`).all();
-  const detected = detectAllWebsiteImages(getPublishedCmsConfig());
-  return rows.map(m => {
+async function getAllMediaWithMetadata() {
+  const [rows, pubCfg] = await Promise.all([
+    db.all('SELECT * FROM media_files ORDER BY is_builtin ASC, id DESC'),
+    getPublishedCmsConfig()
+  ]);
+  const detected = await detectAllWebsiteImages(pubCfg);
+  return Promise.all(rows.map(async m => {
     const meta = readImageDimensionsAndMeta(m.url);
-    const usages = findImageReferences(m.url);
+    const usages = await findImageReferences(m.url);
     const matchingSlots = detected.filter(s => {
       const u1 = String(m.url || '').replace(/^\/+/, '');
       const u2 = String(s.current_url || '').replace(/^\/+/, '');
@@ -1131,46 +1131,47 @@ function getAllMediaWithMetadata() {
       page_groups: pageGroups,
       sections
     };
-  });
+  }));
 }
 
-function getPublishedCmsRow() {
-  return db.prepare(`SELECT * FROM cms_versions WHERE status = 'published' ORDER BY version_num DESC, id DESC LIMIT 1`).get();
+async function getPublishedCmsRow() {
+  return db.get("SELECT * FROM cms_versions WHERE status = 'published' ORDER BY version_num DESC, id DESC LIMIT 1");
 }
 
-function getDraftCmsRow() {
-  return db.prepare(`SELECT * FROM cms_versions WHERE status = 'draft' ORDER BY id DESC LIMIT 1`).get();
+async function getDraftCmsRow() {
+  return db.get("SELECT * FROM cms_versions WHERE status = 'draft' ORDER BY id DESC LIMIT 1");
 }
 
-function getPublishedCmsConfig() {
-  const row = getPublishedCmsRow();
-  const def = getDefaultCmsConfig();
+async function getPublishedCmsConfig() {
+  const [row, def] = await Promise.all([getPublishedCmsRow(), getDefaultCmsConfig()]);
   if (!row) return def;
   const parsed = safeJsonParse(row.config_json, {});
   return deepMerge(def, parsed);
 }
 
-function getDraftCmsConfig() {
-  const draftRow = getDraftCmsRow();
+async function getDraftCmsConfig() {
+  const draftRow = await getDraftCmsRow();
   if (draftRow) {
-    return deepMerge(getDefaultCmsConfig(), safeJsonParse(draftRow.config_json, {}));
+    const def = await getDefaultCmsConfig();
+    return deepMerge(def, safeJsonParse(draftRow.config_json, {}));
   }
   return getPublishedCmsConfig();
 }
 
-function ensureCmsInitialized() {
-  const pub = getPublishedCmsRow();
+async function ensureCmsInitialized() {
+  const pub = await getPublishedCmsRow();
   if (!pub) {
-    const def = getDefaultCmsConfig();
-    db.prepare(`
-      INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
-      VALUES (1, 'published', ?, 'Initial baseline matching live website', '[]', 'system')
-    `).run(JSON.stringify(def));
+    const def = await getDefaultCmsConfig();
+    await db.run(
+      `INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
+       VALUES (1, 'published', ?, 'Initial baseline matching live website', '[]', 'system')`,
+      JSON.stringify(def)
+    );
   }
 }
 
-function listCustomFonts() {
-  return db.prepare(`SELECT * FROM custom_fonts ORDER BY id DESC`).all();
+async function listCustomFonts() {
+  return db.all('SELECT * FROM custom_fonts ORDER BY id DESC');
 }
 
 function sanitizeIncomingCmsConfig(incoming, baseConfig) {
@@ -1364,35 +1365,39 @@ function computeConfigDiff(prevCfg, nextCfg, maxItems = 60) {
   return diffs;
 }
 
-function saveCmsDraft(patchOrFull, admin) {
-  ensureCmsInitialized();
-  const currentDraft = getDraftCmsConfig();
+async function saveCmsDraft(patchOrFull, admin) {
+  await ensureCmsInitialized();
+  const [currentDraft, pubCfg, existingDraft] = await Promise.all([
+    getDraftCmsConfig(),
+    getPublishedCmsConfig(),
+    getDraftCmsRow()
+  ]);
   const nextDraft = sanitizeIncomingCmsConfig(patchOrFull, currentDraft);
-  const pubCfg = getPublishedCmsConfig();
   const diffs = computeConfigDiff(pubCfg, nextDraft);
 
-  const existingDraft = getDraftCmsRow();
   if (existingDraft) {
-    db.prepare(`
-      UPDATE cms_versions
-      SET config_json = ?, changes_json = ?, created_by = ?, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(JSON.stringify(nextDraft), JSON.stringify(diffs), admin?.email || 'admin', existingDraft.id);
+    await db.run(
+      `UPDATE cms_versions
+       SET config_json = ?, changes_json = ?, created_by = ?, updated_at = NOW()
+       WHERE id = ?`,
+      JSON.stringify(nextDraft), JSON.stringify(diffs), admin?.email || 'admin', existingDraft.id
+    );
   } else {
-    const pubRow = getPublishedCmsRow();
+    const pubRow = await getPublishedCmsRow();
     const vNum = pubRow ? Number(pubRow.version_num || 1) : 1;
-    db.prepare(`
-      INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
-      VALUES (?, 'draft', ?, 'Working Draft', ?, ?)
-    `).run(vNum, JSON.stringify(nextDraft), JSON.stringify(diffs), admin?.email || 'admin');
+    await db.run(
+      `INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
+       VALUES (?, 'draft', ?, 'Working Draft', ?, ?)`,
+      vNum, JSON.stringify(nextDraft), JSON.stringify(diffs), admin?.email || 'admin'
+    );
   }
 
   return { draft: nextDraft, has_unpublished_changes: diffs.length > 0, pending_changes: diffs };
 }
 
-function cancelCmsDraft(admin) {
-  db.prepare(`DELETE FROM cms_versions WHERE status = 'draft'`).run();
-  logActivity({
+async function cancelCmsDraft(admin) {
+  await db.run("DELETE FROM cms_versions WHERE status = 'draft'");
+  await logActivity({
     admin,
     action: 'CMS_CANCEL_DRAFT',
     entityType: 'cms',
@@ -1407,11 +1412,11 @@ function cancelCmsDraft(admin) {
  * in the published CMS config (so custom CSS / strip / SEO / about_details / section visibility remain coherent)
  * WITHOUT ever resetting or deleting products, categories, or Footer Menu.
  */
-function syncSafeLegacyMirrors(prevPub, nextPub) {
-  const wc = getAllWebsiteContent();
+async function syncSafeLegacyMirrors(prevPub, nextPub) {
+  const wc = await getAllWebsiteContent();
   if (nextPub.custom_css && (nextPub.custom_css.global !== prevPub.custom_css?.global || nextPub.custom_css.enabled !== prevPub.custom_css?.enabled)) {
     const prevCc = (wc.custom_css_settings && typeof wc.custom_css_settings === 'object') ? wc.custom_css_settings : {};
-    setWebsiteContent('custom_css_settings', {
+    await setWebsiteContent('custom_css_settings', {
       ...prevCc,
       enabled: nextPub.custom_css.enabled !== false,
       css: sanitizeCustomCss(nextPub.custom_css.global || ''),
@@ -1420,7 +1425,7 @@ function syncSafeLegacyMirrors(prevPub, nextPub) {
   }
   if (nextPub.animations && nextPub.animations.footer_divider_animated !== prevPub.animations?.footer_divider_animated) {
     const prevFc = (wc.footer_config && typeof wc.footer_config === 'object') ? wc.footer_config : {};
-    setWebsiteContent('footer_config', { ...prevFc, divider_animation: Boolean(nextPub.animations.footer_divider_animated) });
+    await setWebsiteContent('footer_config', { ...prevFc, divider_animation: Boolean(nextPub.animations.footer_divider_animated) });
   }
   // Never add icons to Footer Menu & never reset products or categories
   if (nextPub.content && wc) {
@@ -1434,22 +1439,24 @@ function syncSafeLegacyMirrors(prevPub, nextPub) {
       if (nextPub.images?.footer_logo?.desktop_url && !nextPub.images.footer_logo.removed) {
         fc.logo = nextPub.images.footer_logo.desktop_url;
       }
-      setWebsiteContent('footer_config', fc);
+      await setWebsiteContent('footer_config', fc);
     }
   }
   if (nextPub.videos && Array.isArray(nextPub.videos.homepage_items)) {
     const legacyVideos = nextPub.videos.homepage_items.map(v => ({ t: v.title || '', src: v.url || '' }));
     if (JSON.stringify(legacyVideos) !== JSON.stringify(wc.videos || [])) {
-      setWebsiteContent('videos', legacyVideos);
+      await setWebsiteContent('videos', legacyVideos);
     }
   }
 }
 
-function publishCms(summary, admin) {
-  ensureCmsInitialized();
-  const prevRow = getPublishedCmsRow();
-  const prevCfg = getPublishedCmsConfig();
-  const draftCfg = getDraftCmsConfig();
+async function publishCms(summary, admin) {
+  await ensureCmsInitialized();
+  const [prevRow, prevCfg, draftCfg] = await Promise.all([
+    getPublishedCmsRow(),
+    getPublishedCmsConfig(),
+    getDraftCmsConfig()
+  ]);
 
   const diffs = computeConfigDiff(prevCfg, draftCfg);
   const nextVersion = prevRow ? Number(prevRow.version_num || 1) + 1 : 2;
@@ -1457,34 +1464,35 @@ function publishCms(summary, admin) {
 
   // Save previous published config as an immutable rollback snapshot before updating
   if (prevRow) {
-    db.prepare(`
-      INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by, created_at, updated_at)
-      VALUES (?, 'snapshot', ?, ?, ?, ?, ?, datetime('now'))
-    `).run(
+    await db.run(
+      `INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by, created_at, updated_at)
+       VALUES (?, 'snapshot', ?, ?, ?, ?, ?, NOW())`,
       prevRow.version_num,
       prevRow.config_json,
       prevRow.summary || `Snapshot v${prevRow.version_num}`,
       prevRow.changes_json || '[]',
       prevRow.created_by || 'admin',
-      prevRow.updated_at || prevRow.created_at
+      toMysqlDateTime(prevRow.updated_at || prevRow.created_at) || toMysqlDateTime(new Date())
     );
-    db.prepare(`
-      UPDATE cms_versions
-      SET version_num = ?, config_json = ?, summary = ?, changes_json = ?, created_by = ?, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(nextVersion, JSON.stringify(draftCfg), pubSummary, JSON.stringify(diffs), admin?.email || 'admin', prevRow.id);
+    await db.run(
+      `UPDATE cms_versions
+       SET version_num = ?, config_json = ?, summary = ?, changes_json = ?, created_by = ?, updated_at = NOW()
+       WHERE id = ?`,
+      nextVersion, JSON.stringify(draftCfg), pubSummary, JSON.stringify(diffs), admin?.email || 'admin', prevRow.id
+    );
   } else {
-    db.prepare(`
-      INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
-      VALUES (?, 'published', ?, ?, ?, ?)
-    `).run(nextVersion, JSON.stringify(draftCfg), pubSummary, JSON.stringify(diffs), admin?.email || 'admin');
+    await db.run(
+      `INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
+       VALUES (?, 'published', ?, ?, ?, ?)`,
+      nextVersion, JSON.stringify(draftCfg), pubSummary, JSON.stringify(diffs), admin?.email || 'admin'
+    );
   }
 
   // Clear draft after explicit Publish and keep legacy mirrors consistent
-  db.prepare(`DELETE FROM cms_versions WHERE status = 'draft'`).run();
-  syncSafeLegacyMirrors(prevCfg, draftCfg);
+  await db.run("DELETE FROM cms_versions WHERE status = 'draft'");
+  await syncSafeLegacyMirrors(prevCfg, draftCfg);
 
-  logActivity({
+  await logActivity({
     admin,
     action: 'CMS_PUBLISH',
     entityType: 'cms',
@@ -1495,35 +1503,36 @@ function publishCms(summary, admin) {
   return getCmsState();
 }
 
-function rollbackCmsVersion(snapshotId, admin) {
-  ensureCmsInitialized();
-  const snap = db.prepare(`SELECT * FROM cms_versions WHERE id = ? AND status = 'snapshot'`).get(Number(snapshotId));
+async function rollbackCmsVersion(snapshotId, admin) {
+  await ensureCmsInitialized();
+  const snap = await db.get("SELECT * FROM cms_versions WHERE id = ? AND status = 'snapshot'", Number(snapshotId));
   if (!snap) throw new Error('Snapshot version not found');
 
-  const snapCfg = deepMerge(getDefaultCmsConfig(), safeJsonParse(snap.config_json, {}));
-  // Roll back into Draft AND allow publishing, OR restore published version directly on explicit admin action
-  const prevRow = getPublishedCmsRow();
-  const prevCfg = getPublishedCmsConfig();
+  const def = await getDefaultCmsConfig();
+  const snapCfg = deepMerge(def, safeJsonParse(snap.config_json, {}));
+  const [prevRow, prevCfg] = await Promise.all([getPublishedCmsRow(), getPublishedCmsConfig()]);
   const nextVersion = prevRow ? Number(prevRow.version_num || 1) + 1 : 2;
   const diffs = computeConfigDiff(prevCfg, snapCfg);
 
   if (prevRow) {
-    db.prepare(`
-      INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
-      VALUES (?, 'snapshot', ?, ?, ?, ?)
-    `).run(prevRow.version_num, prevRow.config_json, prevRow.summary || `Pre-rollback v${prevRow.version_num}`, prevRow.changes_json || '[]', prevRow.created_by || 'admin');
+    await db.run(
+      `INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by)
+       VALUES (?, 'snapshot', ?, ?, ?, ?)`,
+      prevRow.version_num, prevRow.config_json, prevRow.summary || `Pre-rollback v${prevRow.version_num}`, prevRow.changes_json || '[]', prevRow.created_by || 'admin'
+    );
 
-    db.prepare(`
-      UPDATE cms_versions
-      SET version_num = ?, config_json = ?, summary = ?, changes_json = ?, created_by = ?, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(nextVersion, JSON.stringify(snapCfg), `Restored v${snap.version_num}`, JSON.stringify(diffs), admin?.email || 'admin', prevRow.id);
+    await db.run(
+      `UPDATE cms_versions
+       SET version_num = ?, config_json = ?, summary = ?, changes_json = ?, created_by = ?, updated_at = NOW()
+       WHERE id = ?`,
+      nextVersion, JSON.stringify(snapCfg), `Restored v${snap.version_num}`, JSON.stringify(diffs), admin?.email || 'admin', prevRow.id
+    );
   }
 
-  db.prepare(`DELETE FROM cms_versions WHERE status = 'draft'`).run();
-  syncSafeLegacyMirrors(prevCfg, snapCfg);
+  await db.run("DELETE FROM cms_versions WHERE status = 'draft'");
+  await syncSafeLegacyMirrors(prevCfg, snapCfg);
 
-  logActivity({
+  await logActivity({
     admin,
     action: 'CMS_ROLLBACK',
     entityType: 'cms',
@@ -1534,10 +1543,9 @@ function rollbackCmsVersion(snapshotId, admin) {
   return getCmsState();
 }
 
-function resetCmsDraftToOriginal(scope = 'all', targetKey = '', admin) {
-  ensureCmsInitialized();
-  const def = getDefaultCmsConfig();
-  const currentDraft = getDraftCmsConfig();
+async function resetCmsDraftToOriginal(scope = 'all', targetKey = '', admin) {
+  await ensureCmsInitialized();
+  const [def, currentDraft] = await Promise.all([getDefaultCmsConfig(), getDraftCmsConfig()]);
 
   if (scope === 'all') {
     return saveCmsDraft(def, admin);
@@ -1556,17 +1564,15 @@ function resetCmsDraftToOriginal(scope = 'all', targetKey = '', admin) {
     delete imgs[targetKey];
     const next = deepClone(currentDraft);
     next.images = imgs;
-    // Save full object cleanly
-    const existingDraft = getDraftCmsRow();
-    const pubCfg = getPublishedCmsConfig();
+    const [existingDraft, pubCfg] = await Promise.all([getDraftCmsRow(), getPublishedCmsConfig()]);
     const diffs = computeConfigDiff(pubCfg, next);
     if (existingDraft) {
-      db.prepare(`UPDATE cms_versions SET config_json = ?, changes_json = ?, updated_at = datetime('now') WHERE id = ?`)
-        .run(JSON.stringify(next), JSON.stringify(diffs), existingDraft.id);
+      await db.run('UPDATE cms_versions SET config_json = ?, changes_json = ?, updated_at = NOW() WHERE id = ?',
+        JSON.stringify(next), JSON.stringify(diffs), existingDraft.id);
     } else {
-      const pubRow = getPublishedCmsRow();
-      db.prepare(`INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by) VALUES (?, 'draft', ?, 'Working Draft', ?, ?)`)
-        .run(pubRow ? pubRow.version_num : 1, JSON.stringify(next), JSON.stringify(diffs), admin?.email || 'admin');
+      const pubRow = await getPublishedCmsRow();
+      await db.run("INSERT INTO cms_versions (version_num, status, config_json, summary, changes_json, created_by) VALUES (?, 'draft', ?, 'Working Draft', ?, ?)",
+        pubRow ? pubRow.version_num : 1, JSON.stringify(next), JSON.stringify(diffs), admin?.email || 'admin');
     }
     return { draft: next, has_unpublished_changes: diffs.length > 0, pending_changes: diffs };
   }
@@ -1594,25 +1600,30 @@ function archiveFileToBackup(oldUrl) {
   }
 }
 
-function getCmsState() {
-  ensureCmsInitialized();
-  const defaults = getDefaultCmsConfig();
-  const pubRow = getPublishedCmsRow();
-  const published = getPublishedCmsConfig();
-  const draftRow = getDraftCmsRow();
-  const draft = getDraftCmsConfig();
+async function getCmsState() {
+  await ensureCmsInitialized();
+  const [defaults, pubRow, published, draftRow, draft, historyRows, customFonts, buttonLinks] = await Promise.all([
+    getDefaultCmsConfig(),
+    getPublishedCmsRow(),
+    getPublishedCmsConfig(),
+    getDraftCmsRow(),
+    getDraftCmsConfig(),
+    db.all(
+      `SELECT id, version_num, status, summary, changes_json, created_by, created_at, updated_at
+       FROM cms_versions
+       WHERE status IN ('published', 'snapshot')
+       ORDER BY id DESC
+       LIMIT 30`
+    ),
+    listCustomFonts(),
+    getButtonLinks()
+  ]);
   const pendingChanges = draftRow ? computeConfigDiff(published, draft) : [];
-
-  const history = db.prepare(`
-    SELECT id, version_num, status, summary, changes_json, created_by, created_at, updated_at
-    FROM cms_versions
-    WHERE status IN ('published', 'snapshot')
-    ORDER BY id DESC
-    LIMIT 30
-  `).all().map(r => ({
+  const history = historyRows.map(r => ({
     ...r,
     changes: safeJsonParse(r.changes_json, [])
   }));
+  const detectedImages = await detectAllWebsiteImages(draft);
 
   return {
     published_version: pubRow ? pubRow.version_num : 1,
@@ -1623,8 +1634,8 @@ function getCmsState() {
     published,
     draft,
     history,
-    custom_fonts: listCustomFonts(),
-    detected_images: detectAllWebsiteImages(draft),
+    custom_fonts: customFonts,
+    detected_images: detectedImages,
     page_groups: PAGE_GROUPS,
     sections_catalog: CMS_SECTIONS_CATALOG,
     image_display_layouts: IMAGE_DISPLAY_LAYOUTS,
@@ -1632,7 +1643,7 @@ function getCmsState() {
     custom_section_templates: CUSTOM_SECTION_TEMPLATES,
     available_fonts: AVAILABLE_FONTS,
     animation_presets: ANIMATION_PRESETS,
-    button_links: getButtonLinks()
+    button_links: buttonLinks
   };
 }
 

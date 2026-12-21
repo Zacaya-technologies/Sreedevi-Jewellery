@@ -2,7 +2,7 @@ const { db } = require('../db/database');
 
 const OZ_TO_GRAM = 31.1034768;
 
-function getRateApiConfig() {
+async function getRateApiConfig() {
   const defaults = {
     api_enabled: true,
     auto_sync: true,
@@ -13,7 +13,7 @@ function getRateApiConfig() {
     last_api_error: '',
     last_sync_at: ''
   };
-  const row = db.prepare("SELECT value_json FROM website_content WHERE key = 'rate_api_config'").get();
+  const row = await db.get("SELECT value_json FROM website_content WHERE `key` = 'rate_api_config'");
   if (!row) return defaults;
   try {
     return { ...defaults, ...JSON.parse(row.value_json) };
@@ -22,20 +22,21 @@ function getRateApiConfig() {
   }
 }
 
-function saveRateApiConfig(cfg) {
-  db.prepare(`
-    INSERT INTO website_content (key, value_json, updated_at)
-    VALUES ('rate_api_config', ?, datetime('now'))
-    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')
-  `).run(JSON.stringify(cfg));
+async function saveRateApiConfig(cfg) {
+  await db.run(
+    `INSERT INTO website_content (\`key\`, value_json, updated_at)
+     VALUES ('rate_api_config', ?, NOW())
+     ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = NOW()`,
+    JSON.stringify(cfg)
+  );
 }
 
-function getLatestRate() {
-  return db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get() || null;
+async function getLatestRate() {
+  return (await db.get('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1')) || null;
 }
 
-function getRateHistory(limit = 50) {
-  return db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT ?').all(limit);
+async function getRateHistory(limit = 50) {
+  return db.all('SELECT * FROM metal_rates ORDER BY id DESC LIMIT ?', Number(limit) || 50);
 }
 
 function isSilverRateCategory(priceType, categoryName = '') {
@@ -66,19 +67,20 @@ function resolveRateImageUrl(imageUrl, priceType, categoryName = '') {
   return clean || defaultRateImage(priceType, categoryName);
 }
 
-function getRateCategories({ activeOnly = false } = {}) {
-  return db.prepare(`
-    SELECT * FROM rate_categories
-    ${activeOnly ? "WHERE status = 'Active'" : ''}
-    ORDER BY display_order ASC, id ASC
-  `).all().map(r => ({
+async function getRateCategories({ activeOnly = false } = {}) {
+  const rows = await db.all(
+    `SELECT * FROM rate_categories
+     ${activeOnly ? "WHERE status = 'Active'" : ''}
+     ORDER BY display_order ASC, id ASC`
+  );
+  return rows.map(r => ({
     ...r,
     image_url: resolveRateImageUrl(r.image_url, r.price_type, r.category_name)
   }));
 }
 
-function getRateCategoryById(id) {
-  const r = db.prepare('SELECT * FROM rate_categories WHERE id = ?').get(Number(id));
+async function getRateCategoryById(id) {
+  const r = await db.get('SELECT * FROM rate_categories WHERE id = ?', Number(id));
   if (!r) return null;
   return {
     ...r,
@@ -86,32 +88,27 @@ function getRateCategoryById(id) {
   };
 }
 
-function getLatestRateMeta() {
-  const row = db.prepare(`
-    SELECT updated_at, source, updated_by
-    FROM rate_categories
-    WHERE status = 'Active'
-    ORDER BY datetime(updated_at) DESC, id DESC
-    LIMIT 1
-  `).get();
+async function getLatestRateMeta() {
+  const row = await db.get(
+    `SELECT updated_at, source, updated_by
+     FROM rate_categories
+     WHERE status = 'Active'
+     ORDER BY updated_at DESC, id DESC
+     LIMIT 1`
+  );
   if (row) return row;
-  const fallback = db.prepare(`
-    SELECT updated_at, source, updated_by
-    FROM rate_categories
-    ORDER BY datetime(updated_at) DESC, id DESC
-    LIMIT 1
-  `).get();
+  const fallback = await db.get(
+    `SELECT updated_at, source, updated_by
+     FROM rate_categories
+     ORDER BY updated_at DESC, id DESC
+     LIMIT 1`
+  );
   return fallback || { updated_at: null, source: 'manual', updated_by: 'System' };
 }
 
-function syncCategoriesFromMetalRate(rateRow, updatedBy = 'System', source = 'manual') {
+async function syncCategoriesFromMetalRate(rateRow, updatedBy = 'System', source = 'manual') {
   if (!rateRow) return;
-  const rows = getRateCategories({ activeOnly: false });
-  const upd = db.prepare(`
-    UPDATE rate_categories
-    SET price_per_gram = ?, source = ?, updated_by = ?, updated_at = datetime('now')
-    WHERE id = ?
-  `);
+  const rows = await getRateCategories({ activeOnly: false });
   for (const rc of rows) {
     const upName = String(rc.category_name || '').toUpperCase();
     let nextPrice = null;
@@ -122,14 +119,19 @@ function syncCategoriesFromMetalRate(rateRow, updatedBy = 'System', source = 'ma
     else if (upName.includes('9 KT') || upName.includes('9K')) nextPrice = Number(rateRow.gold_9k);
     else if (rc.price_type === 'Silver' || upName.includes('SILVER')) nextPrice = Number(rateRow.silver_1g);
     if (nextPrice && nextPrice > 0) {
-      upd.run(nextPrice, source === 'api' ? 'api' : 'manual', updatedBy, rc.id);
+      await db.run(
+        `UPDATE rate_categories
+         SET price_per_gram = ?, source = ?, updated_by = ?, updated_at = NOW()
+         WHERE id = ?`,
+        nextPrice, source === 'api' ? 'api' : 'manual', updatedBy, rc.id
+      );
     }
   }
 }
 
-function syncMetalRatesFromCategories(updatedBy = 'Admin', source = 'manual', notes = 'Admin category rate update') {
-  const rows = getRateCategories({ activeOnly: false });
-  const latest = getLatestRate() || {};
+async function syncMetalRatesFromCategories(updatedBy = 'Admin', source = 'manual', notes = 'Admin category rate update') {
+  const rows = await getRateCategories({ activeOnly: false });
+  const latest = (await getLatestRate()) || {};
   const findBy = fn => rows.find(fn);
   const r22 = findBy(r => String(r.category_name).toUpperCase().includes('22'));
   const r18 = findBy(r => String(r.category_name).toUpperCase().includes('18'));
@@ -143,13 +145,12 @@ function syncMetalRatesFromCategories(updatedBy = 'Admin', source = 'manual', no
   const g9 = Number(latest.gold_9k || Math.round(g24 * (9 / 24)));
   const sil = Number(rSil?.price_per_gram || latest.silver_1g || 105);
 
-  const info = db.prepare(`
-    INSERT INTO metal_rates (
+  const info = await db.run(
+    `INSERT INTO metal_rates (
       gold_24k, gold_22k, gold_18k, gold_14k, gold_9k,
       silver_1g, gold_coin_1g, silver_coin_1g,
       gold_uplift_pct, silver_uplift_pct, source, notes, updated_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     g24, g22, g18, g14, g9,
     sil, Number(latest.gold_coin_1g || g24), Number(latest.silver_coin_1g || sil),
     Number(latest.gold_uplift_pct ?? 15.3), Number(latest.silver_uplift_pct ?? 18.6),
@@ -157,7 +158,7 @@ function syncMetalRatesFromCategories(updatedBy = 'Admin', source = 'manual', no
     notes,
     updatedBy
   );
-  return db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
+  return db.get('SELECT * FROM metal_rates WHERE id = ?', Number(info.lastInsertRowid));
 }
 
 async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
@@ -179,7 +180,7 @@ function median(arr) {
 }
 
 async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
-  const cfg = getRateApiConfig();
+  const cfg = await getRateApiConfig();
   if (!cfg.api_enabled) {
     return { ok: false, skipped: true, error: 'Automatic rate API integration is disabled in settings.' };
   }
@@ -226,7 +227,7 @@ async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
 
   if (!valid.length) {
     const errMsg = 'External market rate APIs are currently unreachable. Manual rate remains active.';
-    saveRateApiConfig({ ...cfg, last_api_error: errMsg, last_attempt_at: new Date().toISOString() });
+    await saveRateApiConfig({ ...cfg, last_api_error: errMsg, last_attempt_at: new Date().toISOString() });
     return { ok: false, error: errMsg };
   }
 
@@ -238,7 +239,7 @@ async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
   const spotAu = median(pool.map(x => x[0]));
   const spotAg = median(pool.map(x => x[1]));
 
-  const latest = getLatestRate();
+  const latest = await getLatestRate();
   const goldUplift = Number(cfg.gold_uplift_pct ?? latest?.gold_uplift_pct ?? 15.3);
   const silverUplift = Number(cfg.silver_uplift_pct ?? latest?.silver_uplift_pct ?? 18.6);
 
@@ -251,13 +252,12 @@ async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
   const goldCoin1g = latest?.gold_coin_1g ? Math.round(gold24 + (latest.gold_coin_1g - latest.gold_24k)) : gold24 + 110;
   const silverCoin1g = latest?.silver_coin_1g ? Math.round((silver1g + (latest.silver_coin_1g - latest.silver_1g)) * 10) / 10 : Math.round((silver1g + 10) * 10) / 10;
 
-  const info = db.prepare(`
-    INSERT INTO metal_rates (
+  const info = await db.run(
+    `INSERT INTO metal_rates (
       gold_24k, gold_22k, gold_18k, gold_14k, gold_9k,
       silver_1g, gold_coin_1g, silver_coin_1g,
       gold_uplift_pct, silver_uplift_pct, source, notes, updated_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api', ?, ?)
-  `).run(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api', ?, ?)`,
     gold24, gold22, gold18, gold14, gold9,
     silver1g, Math.max(gold24, goldCoin1g), Math.max(silver1g, silverCoin1g),
     goldUplift, silverUplift,
@@ -265,14 +265,14 @@ async function syncLiveRatesFromApi(triggeredBy = 'Auto Sync', options = {}) {
     triggeredBy
   );
 
-  saveRateApiConfig({
+  await saveRateApiConfig({
     ...cfg,
     manual_override: false,
     last_api_error: '',
     last_sync_at: new Date().toISOString()
   });
-  const rate = db.prepare('SELECT * FROM metal_rates WHERE id = ?').get(Number(info.lastInsertRowid));
-  syncCategoriesFromMetalRate(rate, triggeredBy, 'api');
+  const rate = await db.get('SELECT * FROM metal_rates WHERE id = ?', Number(info.lastInsertRowid));
+  await syncCategoriesFromMetalRate(rate, triggeredBy, 'api');
   return { ok: true, rate };
 }
 

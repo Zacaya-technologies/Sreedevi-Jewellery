@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
-const { db, transaction } = require('./database');
+const { db, initSchema, transaction, toMysqlDateTime } = require('./database');
 
 function slugify(str) {
   return String(str || '')
@@ -63,44 +63,44 @@ function inferFolder(relPath) {
   return 'general';
 }
 
-function seedDatabase() {
+async function seedDatabase() {
+  await initSchema();
   const extracted = extractBuiltinAssets();
 
-  transaction(() => {
+  await transaction(async () => {
     // 1. Seed default super admin if none exists
-    const adminCount = db.prepare('SELECT COUNT(*) AS c FROM admins').get().c;
+    const adminCount = (await db.get('SELECT COUNT(*) AS c FROM admins')).c;
     if (adminCount === 0) {
       const name = process.env.ADMIN_DEFAULT_NAME || 'Shree Devi Admin';
       const email = process.env.ADMIN_DEFAULT_EMAIL || 'admin@shreedevijewellers.com';
       const pass = process.env.ADMIN_DEFAULT_PASSWORD || 'shreedevijewellers@2026!';
       const hash = bcrypt.hashSync(pass, 12);
-      db.prepare(`
-        INSERT INTO admins (name, email, password_hash, role, is_active)
-        VALUES (?, ?, ?, 'super_admin', 1)
-      `).run(name, email, hash);
+      await db.run(
+        `INSERT INTO admins (name, email, password_hash, role, is_active)
+         VALUES (?, ?, ?, 'super_admin', 1)`,
+        name, email, hash
+      );
     }
 
-    // 2. Seed built-in media records (idempotent)
-    const insertMedia = db.prepare(`
-      INSERT OR IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-    `);
+    // 2. Seed built-in media records (idempotent, never overwrites existing media)
     for (const item of extracted) {
       if (item.mime.startsWith('image/')) {
-        insertMedia.run(
+        await db.run(
+          `INSERT IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
           item.filename,
           item.filename,
           item.rawRelPath,
           item.mime,
           item.size,
           inferFolder(item.rawRelPath),
-          item.filename.replace(/\.[^.]+$/, ''),
+          item.filename.replace(/\.[^.]+$/, '')
         );
       }
     }
 
-    // 3. Seed Categories if empty
-    const catCount = db.prepare('SELECT COUNT(*) AS c FROM categories').get().c;
+    // 3. Seed Categories only if empty (preserves all existing MySQL categories)
+    const catCount = (await db.get('SELECT COUNT(*) AS c FROM categories')).c;
     if (catCount === 0) {
       const cats = [
         { name: '916 Gold Jewellery', desc: 'Timeless 916 gold jewellery', img: 'images/i5.jpg', order: 1 },
@@ -108,27 +108,28 @@ function seedDatabase() {
         { name: 'Mugappu Chain', desc: 'Traditional polished gold mugappu chains', img: 'images/cat-mugappu.jpg', order: 3 },
         { name: 'Customized Jewellery', desc: 'Bespoke & heirloom designs', img: 'images/cat-custom.jpg', order: 4 }
       ];
-      const insCat = db.prepare(`
-        INSERT INTO categories (name, slug, description, banner_image, display_order, is_active)
-        VALUES (?, ?, ?, ?, ?, 1)
-      `);
       for (const c of cats) {
-        insCat.run(c.name, slugify(c.name), c.desc, c.img, c.order);
+        await db.run(
+          `INSERT INTO categories (name, slug, description, banner_image, display_order, is_active)
+           VALUES (?, ?, ?, ?, ?, 1)`,
+          c.name, slugify(c.name), c.desc, c.img, c.order
+        );
       }
     }
 
-    // 4. Seed Collections if empty
-    const collCount = db.prepare('SELECT COUNT(*) AS c FROM collections').get().c;
+    // 4. Seed Collections only if empty
+    const collCount = (await db.get('SELECT COUNT(*) AS c FROM collections')).c;
     if (collCount === 0) {
       const colls = ['Earrings', 'Bangle & Bracelets', 'Rings', 'Necklace'];
-      const insColl = db.prepare(`INSERT INTO collections (name, display_order, is_active) VALUES (?, ?, 1)`);
-      colls.forEach((name, idx) => insColl.run(name, idx + 1));
+      for (let idx = 0; idx < colls.length; idx++) {
+        await db.run('INSERT INTO collections (name, display_order, is_active) VALUES (?, ?, 1)', colls[idx], idx + 1);
+      }
     }
 
-    // 5. Seed Products if empty (matching existing index.html product catalog)
-    const prodCount = db.prepare('SELECT COUNT(*) AS c FROM products').get().c;
+    // 5. Seed Products ONLY if empty (never overwrites existing Hostinger MySQL products)
+    const prodCount = (await db.get('SELECT COUNT(*) AS c FROM products')).c;
     if (prodCount === 0) {
-      const catRows = db.prepare('SELECT id, name FROM categories').all();
+      const catRows = await db.all('SELECT id, name FROM categories');
       const catByName = Object.fromEntries(catRows.map(r => [r.name, r.id]));
 
       const initialProducts = [
@@ -164,46 +165,40 @@ function seedDatabase() {
         { legacy_id: 'p15', name: 'Product 15', cat: 'Mugappu Chain', coll: 'Mugappu Chain', price: 0, mrp: 0, wt: null, purity: 'Polished Gold', sku: 'SDJ-MUG-015', stock: 3, feat: 0, imgs: ['images/product-pending.jpg'], desc: '' }
       ];
 
-      const insProd = db.prepare(`
-        INSERT INTO products (
-          legacy_id, sku, name, description, category_id, collection_name,
-          price, mrp, weight_grams, purity, stock_qty, is_featured, is_published, featured_image
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-      `);
-      const insImg = db.prepare(`
-        INSERT INTO product_images (product_id, image_url, is_featured, sort_order)
-        VALUES (?, ?, ?, ?)
-      `);
-
       for (const p of initialProducts) {
         const catId = catByName[p.cat] || catRows[0].id;
-        const info = insProd.run(
+        const info = await db.run(
+          `INSERT INTO products (
+            legacy_id, sku, name, description, category_id, collection_name,
+            price, mrp, weight_grams, purity, stock_qty, is_featured, is_published, featured_image, meta_json, variants_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, '{}', '[]')`,
           p.legacy_id, p.sku, p.name, p.desc, catId, p.coll,
           p.price, p.mrp, p.wt, p.purity, p.stock, p.feat, p.imgs[0] || ''
         );
         const pid = Number(info.lastInsertRowid);
-        p.imgs.forEach((url, idx) => {
-          insImg.run(pid, url, idx === 0 ? 1 : 0, idx);
-        });
+        for (let idx = 0; idx < p.imgs.length; idx++) {
+          await db.run(
+            `INSERT INTO product_images (product_id, image_url, is_featured, sort_order)
+             VALUES (?, ?, ?, ?)`,
+            pid, p.imgs[idx], idx === 0 ? 1 : 0, idx
+          );
+        }
       }
     }
 
-    // 6. Seed Gold & Silver Rates if empty
-    const rateCount = db.prepare('SELECT COUNT(*) AS c FROM metal_rates').get().c;
+    // 6. Seed Gold & Silver Rates only if empty
+    const rateCount = (await db.get('SELECT COUNT(*) AS c FROM metal_rates')).c;
     if (rateCount === 0) {
-      db.prepare(`
-        INSERT INTO metal_rates (
+      await db.run(
+        `INSERT INTO metal_rates (
           gold_24k, gold_22k, gold_18k, gold_14k, gold_9k,
           silver_1g, gold_coin_1g, silver_coin_1g,
           gold_uplift_pct, silver_uplift_pct, source, notes, updated_by
-        ) VALUES (12840, 11770, 9630, 7490, 4815, 105, 12950, 115, 15.3, 18.6, 'manual', 'Initial Coimbatore counter reference rate', 'System')
-      `).run();
+        ) VALUES (12840, 11770, 9630, 7490, 4815, 105, 12950, 115, 15.3, 18.6, 'manual', 'Initial Coimbatore counter reference rate', 'System')`
+      );
     }
 
-    // 7. Seed Website Content
-    const upsertContent = db.prepare(`
-      INSERT OR IGNORE INTO website_content (key, value_json) VALUES (?, ?)
-    `);
+    // 7. Seed missing Website Content keys (INSERT IGNORE never overwrites existing values)
     const defaults = {
       strip_text: 'Authorized Dealer of Zilara Silver | BIS Hallmarked Jewellery | Since 2003',
       hero_banners: [
@@ -437,15 +432,11 @@ function seedDatabase() {
     };
 
     for (const [k, v] of Object.entries(defaults)) {
-      upsertContent.run(k, JSON.stringify(v));
+      await db.run('INSERT IGNORE INTO website_content (`key`, value_json) VALUES (?, ?)', k, JSON.stringify(v));
     }
 
-    // 8. Seed Navigation Menus & Existing Dropdowns/Submenus idempotently
-    const insMenu = db.prepare(`
-      INSERT INTO nav_menus (parent_id, label, url, menu_type, group_title, icon, display_order, is_visible, open_in_new_tab)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0)
-    `);
-    const menuCount = db.prepare('SELECT COUNT(*) AS c FROM nav_menus').get().c;
+    // 8. Seed Navigation Menus & Existing Dropdowns/Submenus ONLY when empty
+    const menuCount = (await db.get('SELECT COUNT(*) AS c FROM nav_menus')).c;
     if (menuCount === 0) {
       const topMenus = [
         { label: 'Home', url: '#/', type: 'link' },
@@ -458,185 +449,198 @@ function seedDatabase() {
         { label: 'Gift Store', url: '#/shop/', type: 'mega_gift' },
         { label: 'Contact Us', url: '#/contact', type: 'link' }
       ];
-      topMenus.forEach((m, idx) => {
-        insMenu.run(null, m.label, m.url, m.type, '', '', idx + 1);
-      });
+      for (let idx = 0; idx < topMenus.length; idx++) {
+        const m = topMenus[idx];
+        await db.run(
+          `INSERT INTO nav_menus (parent_id, label, url, menu_type, group_title, icon, display_order, is_visible, open_in_new_tab)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0)`,
+          null, m.label, m.url, m.type, '', '', idx + 1
+        );
+      }
+
+      const allProdsForMenu = await db.all(
+        `SELECT p.name, p.collection_name, p.description, c.name AS category_name
+         FROM products p JOIN categories c ON c.id = p.category_id`
+      );
+      const hasKw = kw => allProdsForMenu.some(p =>
+        [p.name, p.collection_name, p.category_name, p.description].join(' ').toLowerCase().includes(kw)
+      );
+      const tlUrl = (cat, kw) => (hasKw(kw) ? '#/shop/q:' + encodeURIComponent(kw) : (cat ? '#/shop/' + encodeURIComponent(cat) : '#/shop/'));
+
+      const gCat = '916 Gold Jewellery';
+      const svCat = '92.5 Sterling Silver';
+      const cuCat = 'Customized Jewellery';
+
+      const megaTreeByType = {
+        mega_all: [
+          {
+            label: 'All Jewellery', url: '#/shop/', items: [
+              ['Earrings', 'drops', tlUrl('', 'earring')],
+              ['Pendant', 'pendant', tlUrl('', 'pendant')],
+              ['Rings', 'ring', tlUrl('', 'ring')],
+              ['Bangles & Bracelets', 'bangles', tlUrl('', 'bangle')],
+              ['Mangalsutra', 'mangalsutra', tlUrl('', 'mangalsutra')],
+              ['Chain', 'chain', tlUrl('', 'chain')],
+              ['Necklace', 'necklace', tlUrl('', 'necklace')],
+              ['Nosepin', 'nosepin', tlUrl('', 'nosepin')],
+              ['Anklets', 'anklet', tlUrl('', 'anklet')],
+              ['Toe Rings', 'toering', tlUrl('', 'toe ring')]
+            ]
+          },
+          {
+            label: 'Gender', url: '#/shop/', items: [
+              ['Female', 'female', tlUrl('', 'female')],
+              ['Male', 'male', tlUrl('', 'male')],
+              ['Kids & Teens', 'kids', tlUrl('', 'kid')]
+            ]
+          }
+        ],
+        mega_gold: [
+          {
+            label: 'Earrings', url: '#/shop/' + encodeURIComponent(gCat), items: [
+              ['Studs', 'studs', tlUrl(gCat, 'stud')],
+              ['Hangings', 'hangings', tlUrl(gCat, 'hanging')],
+              ['Drops', 'drops', tlUrl(gCat, 'drop')],
+              ['Jhumkas', 'jhumkas', tlUrl(gCat, 'jhumka')],
+              ['Hoops & Bali', 'hoops', tlUrl(gCat, 'hoop')]
+            ]
+          },
+          {
+            label: 'Bangle & Bracelets', url: '#/shop/' + encodeURIComponent(gCat), items: [
+              ['Bangles', 'bangles', tlUrl(gCat, 'bangle')],
+              ['Cuff Bracelets', 'cuff', tlUrl(gCat, 'cuff')],
+              ['Chain Bracelets', 'chainbr', tlUrl(gCat, 'chain bracelet')],
+              ['Bangle Bracelets', 'banglebr', tlUrl(gCat, 'bangle bracelet')]
+            ]
+          },
+          {
+            label: 'Gender', url: '#/shop/' + encodeURIComponent(gCat), items: [
+              ['Female', 'female', tlUrl(gCat, 'female')],
+              ['Male', 'male', tlUrl(gCat, 'male')],
+              ['Kids & Teens', 'kids', tlUrl(gCat, 'kid')]
+            ]
+          },
+          {
+            label: 'Rings', url: '#/shop/' + encodeURIComponent(gCat), items: [
+              ['Engagement Rings', 'engage', tlUrl(gCat, 'engagement')],
+              ['Casual Rings', 'casualring', tlUrl(gCat, 'casual ring')]
+            ]
+          },
+          {
+            label: 'Necklace', url: '#/shop/' + encodeURIComponent(gCat), items: [
+              ['Short Necklace', 'shortneck', tlUrl(gCat, 'short necklace')],
+              ['Long Necklace', 'longneck', tlUrl(gCat, 'long necklace')]
+            ]
+          }
+        ],
+        mega_silver: [
+          {
+            label: 'Earrings', url: '#/shop/' + encodeURIComponent(svCat), items: [
+              ['Studs', 'studs', tlUrl(svCat, 'stud')],
+              ['Hangings', 'hangings', tlUrl(svCat, 'hanging')],
+              ['Drops', 'drops', tlUrl(svCat, 'drop')],
+              ['Jhumkas', 'jhumkas', tlUrl(svCat, 'jhumka')],
+              ['Hoops & Bali', 'hoops', tlUrl(svCat, 'hoop')]
+            ]
+          },
+          {
+            label: 'Bangle & Bracelets', url: '#/shop/' + encodeURIComponent(svCat), items: [
+              ['Bangles', 'bangles', tlUrl(svCat, 'bangle')],
+              ['Chain Bracelets', 'chainbr', tlUrl(svCat, 'chain bracelet')],
+              ['Cuff Bracelets', 'cuff', tlUrl(svCat, 'cuff')],
+              ['Adjustable Bracelets', 'adjbr', tlUrl(svCat, 'adjustable bracelet')]
+            ]
+          },
+          {
+            label: 'Gender', url: '#/shop/' + encodeURIComponent(svCat), items: [
+              ['Female', 'female', tlUrl(svCat, 'female')],
+              ['Male', 'male', tlUrl(svCat, 'male')],
+              ['Kids & Teens', 'kids', tlUrl(svCat, 'kid')]
+            ]
+          },
+          {
+            label: 'Rings', url: '#/shop/' + encodeURIComponent(svCat), items: [
+              ['Adjustable Rings', 'adjring', tlUrl(svCat, 'adjustable ring')],
+              ['Casual Rings', 'casualring', tlUrl(svCat, 'casual ring')]
+            ]
+          },
+          {
+            label: 'Necklace', url: '#/shop/' + encodeURIComponent(svCat), items: [
+              ['Choker', 'choker', tlUrl(svCat, 'choker')],
+              ['Short Necklace', 'shortneck', tlUrl(svCat, 'short necklace')]
+            ]
+          }
+        ],
+        mega_gift: [
+          {
+            label: 'Gifts For All', url: '#/shop/', items: [
+              ['Gold Coins', 'gem', tlUrl(gCat, 'gold coin')],
+              ['Silver Coins', 'ring', tlUrl(svCat, 'silver coin')],
+              ['Silver Articles', 'articles', tlUrl(svCat, 'article')],
+              ['Gift Voucher', 'voucher', '#/contact']
+            ]
+          },
+          {
+            label: 'Shop by Occasion', url: '#/shop/', items: [
+              ['Anniversary', 'heart', tlUrl(gCat, 'anniversary')],
+              ['Birthday', 'cake', tlUrl(gCat, 'birthday')],
+              ['Wedding', 'wedding', tlUrl(gCat, 'wedding')],
+              ['Auspicious', 'lamp', tlUrl(gCat, 'auspicious')],
+              ['Personalized', 'pen', '#/shop/' + encodeURIComponent(cuCat)]
+            ]
+          },
+          {
+            label: 'Shop By Price', url: '#/shop/', items: [
+              ['<10K', 'pricetag', '#/shop/p:0-10000'],
+              ['10-20K', 'pricetag', '#/shop/p:10000-20000'],
+              ['20-30K', 'pricetag', '#/shop/p:20000-30000'],
+              ['30-50K', 'pricetag', '#/shop/p:30000-50000'],
+              ['50K-1L', 'pricetag', '#/shop/p:50000-100000'],
+              ['1L & Above', 'pricetag', '#/shop/p:100000-0']
+            ]
+          },
+          {
+            label: 'Shop By Recipient', url: '#/shop/', items: [
+              ['His', 'male', tlUrl(gCat, 'male')],
+              ['Her', 'female', tlUrl(gCat, 'female')],
+              ['Unisex', 'unisex', tlUrl(gCat, 'unisex')]
+            ]
+          }
+        ]
+      };
+
+      const existingRoots = await db.all('SELECT id, menu_type FROM nav_menus WHERE parent_id IS NULL');
+      for (const root of existingRoots) {
+        const groups = megaTreeByType[root.menu_type];
+        if (!groups) continue;
+        const childCount = (await db.get('SELECT COUNT(*) AS c FROM nav_menus WHERE parent_id = ?', root.id)).c;
+        if (childCount > 0) continue;
+        for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+          const grp = groups[gIdx];
+          const gInfo = await db.run(
+            `INSERT INTO nav_menus (parent_id, label, url, menu_type, group_title, icon, display_order, is_visible, open_in_new_tab)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0)`,
+            root.id, grp.label, grp.url, 'dropdown', '', '', gIdx + 1
+          );
+          const grpId = Number(gInfo.lastInsertRowid);
+          for (let iIdx = 0; iIdx < grp.items.length; iIdx++) {
+            const [lbl, ico, itemUrl] = grp.items[iIdx];
+            await db.run(
+              `INSERT INTO nav_menus (parent_id, label, url, menu_type, group_title, icon, display_order, is_visible, open_in_new_tab)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0)`,
+              grpId, lbl, itemUrl, 'link', grp.label, ico, iIdx + 1
+            );
+          }
+        }
+      }
     }
 
-    // Seed existing mega dropdown groups (Level 2) and submenus (Level 3) if a mega parent has no children yet
-    const allProdsForMenu = db.prepare(`
-      SELECT p.name, p.collection_name, p.description, c.name AS category_name
-      FROM products p JOIN categories c ON c.id = p.category_id
-    `).all();
-    const hasKw = kw => allProdsForMenu.some(p =>
-      [p.name, p.collection_name, p.category_name, p.description].join(' ').toLowerCase().includes(kw)
-    );
-    const tlUrl = (cat, kw) => (hasKw(kw) ? '#/shop/q:' + encodeURIComponent(kw) : (cat ? '#/shop/' + encodeURIComponent(cat) : '#/shop/'));
-
-    const gCat = '916 Gold Jewellery';
-    const svCat = '92.5 Sterling Silver';
-    const cuCat = 'Customized Jewellery';
-
-    const megaTreeByType = {
-      mega_all: [
-        {
-          label: 'All Jewellery', url: '#/shop/', items: [
-            ['Earrings', 'drops', tlUrl('', 'earring')],
-            ['Pendant', 'pendant', tlUrl('', 'pendant')],
-            ['Rings', 'ring', tlUrl('', 'ring')],
-            ['Bangles & Bracelets', 'bangles', tlUrl('', 'bangle')],
-            ['Mangalsutra', 'mangalsutra', tlUrl('', 'mangalsutra')],
-            ['Chain', 'chain', tlUrl('', 'chain')],
-            ['Necklace', 'necklace', tlUrl('', 'necklace')],
-            ['Nosepin', 'nosepin', tlUrl('', 'nosepin')],
-            ['Anklets', 'anklet', tlUrl('', 'anklet')],
-            ['Toe Rings', 'toering', tlUrl('', 'toe ring')]
-          ]
-        },
-        {
-          label: 'Gender', url: '#/shop/', items: [
-            ['Female', 'female', tlUrl('', 'female')],
-            ['Male', 'male', tlUrl('', 'male')],
-            ['Kids & Teens', 'kids', tlUrl('', 'kid')]
-          ]
-        }
-      ],
-      mega_gold: [
-        {
-          label: 'Earrings', url: '#/shop/' + encodeURIComponent(gCat), items: [
-            ['Studs', 'studs', tlUrl(gCat, 'stud')],
-            ['Hangings', 'hangings', tlUrl(gCat, 'hanging')],
-            ['Drops', 'drops', tlUrl(gCat, 'drop')],
-            ['Jhumkas', 'jhumkas', tlUrl(gCat, 'jhumka')],
-            ['Hoops & Bali', 'hoops', tlUrl(gCat, 'hoop')]
-          ]
-        },
-        {
-          label: 'Bangle & Bracelets', url: '#/shop/' + encodeURIComponent(gCat), items: [
-            ['Bangles', 'bangles', tlUrl(gCat, 'bangle')],
-            ['Cuff Bracelets', 'cuff', tlUrl(gCat, 'cuff')],
-            ['Chain Bracelets', 'chainbr', tlUrl(gCat, 'chain bracelet')],
-            ['Bangle Bracelets', 'banglebr', tlUrl(gCat, 'bangle bracelet')]
-          ]
-        },
-        {
-          label: 'Gender', url: '#/shop/' + encodeURIComponent(gCat), items: [
-            ['Female', 'female', tlUrl(gCat, 'female')],
-            ['Male', 'male', tlUrl(gCat, 'male')],
-            ['Kids & Teens', 'kids', tlUrl(gCat, 'kid')]
-          ]
-        },
-        {
-          label: 'Rings', url: '#/shop/' + encodeURIComponent(gCat), items: [
-            ['Engagement Rings', 'engage', tlUrl(gCat, 'engagement')],
-            ['Casual Rings', 'casualring', tlUrl(gCat, 'casual ring')]
-          ]
-        },
-        {
-          label: 'Necklace', url: '#/shop/' + encodeURIComponent(gCat), items: [
-            ['Short Necklace', 'shortneck', tlUrl(gCat, 'short necklace')],
-            ['Long Necklace', 'longneck', tlUrl(gCat, 'long necklace')]
-          ]
-        }
-      ],
-      mega_silver: [
-        {
-          label: 'Earrings', url: '#/shop/' + encodeURIComponent(svCat), items: [
-            ['Studs', 'studs', tlUrl(svCat, 'stud')],
-            ['Hangings', 'hangings', tlUrl(svCat, 'hanging')],
-            ['Drops', 'drops', tlUrl(svCat, 'drop')],
-            ['Jhumkas', 'jhumkas', tlUrl(svCat, 'jhumka')],
-            ['Hoops & Bali', 'hoops', tlUrl(svCat, 'hoop')]
-          ]
-        },
-        {
-          label: 'Bangle & Bracelets', url: '#/shop/' + encodeURIComponent(svCat), items: [
-            ['Bangles', 'bangles', tlUrl(svCat, 'bangle')],
-            ['Chain Bracelets', 'chainbr', tlUrl(svCat, 'chain bracelet')],
-            ['Cuff Bracelets', 'cuff', tlUrl(svCat, 'cuff')],
-            ['Adjustable Bracelets', 'adjbr', tlUrl(svCat, 'adjustable bracelet')]
-          ]
-        },
-        {
-          label: 'Gender', url: '#/shop/' + encodeURIComponent(svCat), items: [
-            ['Female', 'female', tlUrl(svCat, 'female')],
-            ['Male', 'male', tlUrl(svCat, 'male')],
-            ['Kids & Teens', 'kids', tlUrl(svCat, 'kid')]
-          ]
-        },
-        {
-          label: 'Rings', url: '#/shop/' + encodeURIComponent(svCat), items: [
-            ['Adjustable Rings', 'adjring', tlUrl(svCat, 'adjustable ring')],
-            ['Casual Rings', 'casualring', tlUrl(svCat, 'casual ring')]
-          ]
-        },
-        {
-          label: 'Necklace', url: '#/shop/' + encodeURIComponent(svCat), items: [
-            ['Choker', 'choker', tlUrl(svCat, 'choker')],
-            ['Short Necklace', 'shortneck', tlUrl(svCat, 'short necklace')]
-          ]
-        }
-      ],
-      mega_gift: [
-        {
-          label: 'Gifts For All', url: '#/shop/', items: [
-            ['Gold Coins', 'gem', tlUrl(gCat, 'gold coin')],
-            ['Silver Coins', 'ring', tlUrl(svCat, 'silver coin')],
-            ['Silver Articles', 'articles', tlUrl(svCat, 'article')],
-            ['Gift Voucher', 'voucher', '#/contact']
-          ]
-        },
-        {
-          label: 'Shop by Occasion', url: '#/shop/', items: [
-            ['Anniversary', 'heart', tlUrl(gCat, 'anniversary')],
-            ['Birthday', 'cake', tlUrl(gCat, 'birthday')],
-            ['Wedding', 'wedding', tlUrl(gCat, 'wedding')],
-            ['Auspicious', 'lamp', tlUrl(gCat, 'auspicious')],
-            ['Personalized', 'pen', '#/shop/' + encodeURIComponent(cuCat)]
-          ]
-        },
-        {
-          label: 'Shop By Price', url: '#/shop/', items: [
-            ['<10K', 'pricetag', '#/shop/p:0-10000'],
-            ['10-20K', 'pricetag', '#/shop/p:10000-20000'],
-            ['20-30K', 'pricetag', '#/shop/p:20000-30000'],
-            ['30-50K', 'pricetag', '#/shop/p:30000-50000'],
-            ['50K-1L', 'pricetag', '#/shop/p:50000-100000'],
-            ['1L & Above', 'pricetag', '#/shop/p:100000-0']
-          ]
-        },
-        {
-          label: 'Shop By Recipient', url: '#/shop/', items: [
-            ['His', 'male', tlUrl(gCat, 'male')],
-            ['Her', 'female', tlUrl(gCat, 'female')],
-            ['Unisex', 'unisex', tlUrl(gCat, 'unisex')]
-          ]
-        }
-      ]
-    };
-
-    const existingRoots = db.prepare('SELECT id, menu_type FROM nav_menus WHERE parent_id IS NULL').all();
-    for (const root of existingRoots) {
-      const groups = megaTreeByType[root.menu_type];
-      if (!groups) continue;
-      const childCount = db.prepare('SELECT COUNT(*) AS c FROM nav_menus WHERE parent_id = ?').get(root.id).c;
-      if (childCount > 0) continue;
-      groups.forEach((grp, gIdx) => {
-        const gInfo = insMenu.run(root.id, grp.label, grp.url, 'dropdown', '', '', gIdx + 1);
-        const grpId = Number(gInfo.lastInsertRowid);
-        grp.items.forEach(([lbl, ico, itemUrl], iIdx) => {
-          insMenu.run(grpId, lbl, itemUrl, 'link', grp.label, ico, iIdx + 1);
-        });
-      });
-    }
-
-    // 9. Seed default Showroom location if empty
-    const showroomCount = db.prepare('SELECT COUNT(*) AS c FROM showrooms').get().c;
+    // 9. Seed default Showroom location only if empty
+    const showroomCount = (await db.get('SELECT COUNT(*) AS c FROM showrooms')).c;
     if (showroomCount === 0) {
-      db.prepare(`
-        INSERT INTO showrooms (name, address, phone, email, hours, maps_url, embed_url, directions_url, is_primary, is_active, display_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)
-      `).run(
+      await db.run(
+        `INSERT INTO showrooms (name, address, phone, email, hours, maps_url, embed_url, directions_url, is_primary, is_active, display_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)`,
         'Shree Devi Jewellers — Gandhipuram Main Showroom',
         '1076, Cross Cut Road, Gandhipuram, Coimbatore – 641012.',
         '+91 98431 44252',
@@ -648,56 +652,33 @@ function seedDatabase() {
       );
     }
 
-    // 10. Seed default 3 Rate Categories into rate_categories if empty, and backfill explicit Gold vs Silver images
-    const rcCount = db.prepare('SELECT COUNT(*) AS c FROM rate_categories').get().c;
+    // 10. Seed default 3 Rate Categories into rate_categories ONLY if empty
+    const rcCount = (await db.get('SELECT COUNT(*) AS c FROM rate_categories')).c;
     if (rcCount === 0) {
-      const latestR = db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get();
-      const insRc = db.prepare(`
-        INSERT INTO rate_categories (category_name, price_type, price_per_gram, status, display_order, image_url, source, updated_by, updated_at)
-        VALUES (?, ?, ?, 'Active', ?, ?, ?, ?, COALESCE(?, datetime('now')))
-      `);
+      const latestR = await db.get('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1');
       const src = latestR?.source === 'api' ? 'api' : 'manual';
       const by = latestR?.updated_by || 'System';
-      const at = latestR?.updated_at || null;
-      insRc.run('GOLD 22 KT / 1g', 'Gold', Number(latestR?.gold_22k) || 11770, 1, '/images/coin-gold.png', src, by, at);
-      insRc.run('GOLD 18 KT / 1g', 'Gold', Number(latestR?.gold_18k) || 9630, 2, '/images/coin-gold.png', src, by, at);
-      insRc.run('SILVER / 1g', 'Silver', Number(latestR?.silver_1g) || 105, 3, '/images/coin-silver.png', src, by, at);
-    } else {
-      db.prepare(`
-        UPDATE rate_categories
-        SET image_url = '/images/coin-silver.png'
-        WHERE (price_type = 'Silver' OR UPPER(category_name) LIKE '%SILVER%')
-          AND (image_url = '' OR image_url LIKE '%coin-gold%')
-      `).run();
-      db.prepare(`
-        UPDATE rate_categories
-        SET image_url = '/images/coin-gold.png'
-        WHERE price_type = 'Gold' AND UPPER(category_name) NOT LIKE '%SILVER%'
-          AND (image_url = '' OR image_url LIKE '%coin-silver%')
-      `).run();
+      const at = toMysqlDateTime(latestR?.updated_at) || toMysqlDateTime(new Date());
+      const rowsToSeed = [
+        ['GOLD 22 KT / 1g', 'Gold', Number(latestR?.gold_22k) || 11770, 1, '/images/coin-gold.png', src, by, at],
+        ['GOLD 18 KT / 1g', 'Gold', Number(latestR?.gold_18k) || 9630, 2, '/images/coin-gold.png', src, by, at],
+        ['SILVER / 1g', 'Silver', Number(latestR?.silver_1g) || 105, 3, '/images/coin-silver.png', src, by, at]
+      ];
+      for (const rc of rowsToSeed) {
+        await db.run(
+          `INSERT INTO rate_categories (category_name, price_type, price_per_gram, status, display_order, image_url, source, updated_by, updated_at)
+           VALUES (?, ?, ?, 'Active', ?, ?, ?, ?, ?)`,
+          ...rc
+        );
+      }
     }
 
-    // Ensure Silver category products never show gold-background product-pending.jpg as placeholder
-    db.prepare(`
-      UPDATE products
-      SET featured_image = 'images/silver-pending.svg'
-      WHERE category_id IN (SELECT id FROM categories WHERE LOWER(name) LIKE '%silver%')
-        AND (featured_image = '' OR featured_image = 'images/product-pending.jpg')
-    `).run();
-    db.prepare(`
-      UPDATE product_images
-      SET image_url = 'images/silver-pending.svg'
-      WHERE product_id IN (
-        SELECT p.id FROM products p JOIN categories c ON c.id = p.category_id
-        WHERE LOWER(c.name) LIKE '%silver%'
-      ) AND image_url = 'images/product-pending.jpg'
-    `).run();
-    db.prepare(`
-      INSERT OR IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
-      VALUES ('silver-pending.svg', 'silver-pending.svg', 'images/silver-pending.svg', 'image/svg+xml', 1100, 'content', 'Silver image placeholder', 1)
-    `).run();
+    await db.run(
+      `INSERT IGNORE INTO media_files (filename, original_name, url, mime_type, size_bytes, folder, alt_text, is_builtin)
+       VALUES ('silver-pending.svg', 'silver-pending.svg', 'images/silver-pending.svg', 'image/svg+xml', 1100, 'content', 'Silver image placeholder', 1)`
+    );
 
-    // 11. Seed default Dynamic Button Links (non-destructive: preserves all existing admin edits)
+    // 11. Seed missing Dynamic Button Links non-destructively (INSERT IGNORE preserves all existing edits)
     const defaultButtons = [
       ['about_gold', 'About Us', 'Gold Button (Explore Gold)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/916%20Gold%20Jewellery', '_self', 1, 1],
       ['about_silver', 'About Us', 'Silver Button (Explore Silver)', 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/92.5%20Sterling%20Silver', '_self', 2, 1],
@@ -724,20 +705,27 @@ function seedDatabase() {
       ['collections_explore', 'Collections', 'View All Jewellery', '#/shop/', '_self', 1, 1],
       ['notfound_return_home', 'Custom / 404 Page', 'Return Home', '#/', '_self', 1, 1]
     ];
-    const insBtn = db.prepare(`
-      INSERT INTO button_links (button_key, page_name, button_name, button_url, link_target, display_order, is_system)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(button_key) DO NOTHING
-    `);
-    for (const row of defaultButtons) insBtn.run(...row);
+    for (const row of defaultButtons) {
+      await db.run(
+        `INSERT IGNORE INTO button_links (button_key, page_name, button_name, button_url, link_target, display_order, is_system)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ...row
+      );
+    }
   });
 
-  console.log('Seed completed successfully. Extracted assets:', extracted.length);
+  console.log('MySQL startup bootstrap check completed cleanly. Extracted static assets:', extracted.length);
 }
 
 if (require.main === module) {
   require('dotenv').config();
-  seedDatabase();
+  const { pool } = require('./database');
+  seedDatabase()
+    .then(() => pool.end())
+    .catch(err => {
+      console.error('Seed failed:', err);
+      process.exit(1);
+    });
 }
 
 module.exports = { seedDatabase, extractBuiltinAssets };

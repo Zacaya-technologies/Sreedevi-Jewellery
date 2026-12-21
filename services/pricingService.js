@@ -25,8 +25,8 @@ const DEFAULT_STORE_SETTINGS = {
   low_stock_default: 2
 };
 
-function getStoreSettings() {
-  const row = db.prepare("SELECT value_json FROM website_content WHERE key = 'store_settings'").get();
+async function getStoreSettings() {
+  const row = await db.get("SELECT value_json FROM website_content WHERE `key` = 'store_settings'");
   if (!row) return { ...DEFAULT_STORE_SETTINGS };
   try {
     return { ...DEFAULT_STORE_SETTINGS, ...JSON.parse(row.value_json) };
@@ -35,8 +35,8 @@ function getStoreSettings() {
   }
 }
 
-function getLatestRateRow() {
-  return db.prepare('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1').get() || null;
+async function getLatestRateRow() {
+  return (await db.get('SELECT * FROM metal_rates ORDER BY id DESC LIMIT 1')) || null;
 }
 
 function getRatePerGramForPurity(purity, rateRow) {
@@ -65,9 +65,9 @@ function parseVariants(variantsJson) {
   }
 }
 
-function calculateProductPricing(product, rateRow = null, storeSettings = null, variantName = '') {
-  const settings = storeSettings || getStoreSettings();
-  const rate = rateRow || getLatestRateRow();
+function computeProductPricingSync(product, rateRow = null, storeSettings = null, variantName = '') {
+  const settings = storeSettings || { ...DEFAULT_STORE_SETTINGS };
+  const rate = rateRow || null;
   const taxInclusive = settings.tax_inclusive !== false;
   const gstPct = Number.isFinite(Number(product.gst_pct))
     ? Number(product.gst_pct)
@@ -177,11 +177,17 @@ function calculateProductPricing(product, rateRow = null, storeSettings = null, 
   };
 }
 
-function validateCouponCode(rawCode, subtotal, lineItems = []) {
+async function calculateProductPricing(product, rateRow = null, storeSettings = null, variantName = '') {
+  const settings = storeSettings || (await getStoreSettings());
+  const rate = rateRow !== null ? rateRow : (await getLatestRateRow());
+  return computeProductPricingSync(product, rate, settings, variantName);
+}
+
+async function validateCouponCode(rawCode, subtotal, lineItems = []) {
   const code = String(rawCode || '').trim().toUpperCase();
   if (!code) return { valid: false, error: 'Coupon code is required.' };
 
-  const coupon = db.prepare('SELECT * FROM coupons WHERE UPPER(code) = ?').get(code);
+  const coupon = await db.get('SELECT * FROM coupons WHERE UPPER(code) = ?', code);
   if (!coupon) return { valid: false, error: 'Invalid coupon code.' };
   if (!coupon.is_active) return { valid: false, error: 'This coupon is currently inactive.' };
 
@@ -238,9 +244,9 @@ function validateCouponCode(rawCode, subtotal, lineItems = []) {
   };
 }
 
-function calculateCheckoutTotals(itemsInput, couponCode = '') {
-  const settings = getStoreSettings();
-  const rateRow = getLatestRateRow();
+async function calculateCheckoutTotals(itemsInput, couponCode = '') {
+  const settings = await getStoreSettings();
+  const rateRow = await getLatestRateRow();
   const taxInclusive = settings.tax_inclusive !== false;
   const defaultGstPct = Number(settings.default_gst_pct ?? 3);
 
@@ -249,7 +255,11 @@ function calculateCheckoutTotals(itemsInput, couponCode = '') {
 
   for (const item of itemsInput) {
     const prodId = String(item.product_id ?? '').trim();
-    const product = db.prepare('SELECT * FROM products WHERE (CAST(id AS TEXT) = ? OR legacy_id = ?) AND is_published = 1').get(prodId, prodId);
+    const product = await db.get(
+      'SELECT * FROM products WHERE (CAST(id AS CHAR) = ? OR legacy_id = ?) AND is_published = 1',
+      prodId,
+      prodId
+    );
     if (!product) {
       const err = new Error(`Product #${item.product_id} not found or unavailable`);
       err.statusCode = 400;
@@ -263,7 +273,7 @@ function calculateCheckoutTotals(itemsInput, couponCode = '') {
       throw err;
     }
 
-    const pricing = calculateProductPricing(product, rateRow, settings, item.variant_name || '');
+    const pricing = computeProductPricingSync(product, rateRow, settings, item.variant_name || '');
     const lineTotal = round2(pricing.unit_price * qty);
     rawSubtotal = round2(rawSubtotal + lineTotal);
 
@@ -293,7 +303,7 @@ function calculateCheckoutTotals(itemsInput, couponCode = '') {
   let discountAmount = 0;
   let appliedCoupon = null;
   if (couponCode && String(couponCode).trim()) {
-    const cRes = validateCouponCode(couponCode, rawSubtotal, resolvedItems);
+    const cRes = await validateCouponCode(couponCode, rawSubtotal, resolvedItems);
     if (!cRes.valid) {
       const err = new Error(cRes.error);
       err.statusCode = 400;
@@ -343,8 +353,8 @@ function calculateCheckoutTotals(itemsInput, couponCode = '') {
   };
 }
 
-function generateNextInvoiceNumber(orderId) {
-  const row = db.prepare("SELECT value_json FROM website_content WHERE key = 'store_settings'").get();
+async function generateNextInvoiceNumber(orderId) {
+  const row = await db.get("SELECT value_json FROM website_content WHERE `key` = 'store_settings'");
   let cfg = { ...DEFAULT_STORE_SETTINGS };
   if (row) {
     try { cfg = { ...cfg, ...JSON.parse(row.value_json) }; } catch {}
@@ -357,17 +367,18 @@ function generateNextInvoiceNumber(orderId) {
 
   // Ensure uniqueness even if imported/edited orders exist
   let checkSeq = seq;
-  while (db.prepare('SELECT id FROM orders WHERE invoice_number = ? AND id != ?').get(candidate, orderId || 0)) {
+  while (await db.get('SELECT id FROM orders WHERE invoice_number = ? AND id != ?', candidate, orderId || 0)) {
     checkSeq += 1;
     candidate = `${prefix}/${fy}/${String(checkSeq).padStart(4, '0')}`;
   }
 
   cfg.invoice_next_seq = checkSeq + 1;
-  db.prepare(`
-    INSERT INTO website_content (key, value_json, updated_at)
-    VALUES ('store_settings', ?, datetime('now'))
-    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')
-  `).run(JSON.stringify(cfg));
+  await db.run(
+    `INSERT INTO website_content (\`key\`, value_json, updated_at)
+     VALUES ('store_settings', ?, NOW())
+     ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = NOW()`,
+    JSON.stringify(cfg)
+  );
 
   return candidate;
 }
@@ -378,6 +389,7 @@ module.exports = {
   getLatestRateRow,
   getRatePerGramForPurity,
   parseVariants,
+  computeProductPricingSync,
   calculateProductPricing,
   validateCouponCode,
   calculateCheckoutTotals,

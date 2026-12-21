@@ -184,13 +184,11 @@ function sanitizePluginRow(row) {
   };
 }
 
-function ensureSystemPlugins() {
-  const ins = db.prepare(`
-    INSERT OR IGNORE INTO plugins (slug, name, description, author, version, latest_version, category, is_active, is_system, config_json, manifest_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+async function ensureSystemPlugins() {
   for (const p of SYSTEM_ESSENTIAL_PLUGINS) {
-    ins.run(
+    await db.run(
+      `INSERT IGNORE INTO plugins (slug, name, description, author, version, latest_version, category, is_active, is_system, config_json, manifest_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       p.slug,
       p.name,
       p.description,
@@ -206,18 +204,18 @@ function ensureSystemPlugins() {
   }
 }
 
-function listInstalledPlugins() {
-  ensureSystemPlugins();
-  const rows = db.prepare(`
-    SELECT * FROM plugins
-    ORDER BY is_system DESC, is_active DESC, name COLLATE NOCASE ASC
-  `).all();
+async function listInstalledPlugins() {
+  await ensureSystemPlugins();
+  const rows = await db.all(
+    `SELECT * FROM plugins
+     ORDER BY is_system DESC, is_active DESC, name ASC`
+  );
   return rows.map(sanitizePluginRow);
 }
 
-function getActiveStorefrontPlugins() {
-  ensureSystemPlugins();
-  const rows = db.prepare(`SELECT * FROM plugins WHERE is_active = 1`).all();
+async function getActiveStorefrontPlugins() {
+  await ensureSystemPlugins();
+  const rows = await db.all('SELECT * FROM plugins WHERE is_active = 1');
   return rows.map(r => {
     const clean = sanitizePluginRow(r);
     // Security: strip any hypothetical secret-looking keys if present in config
@@ -236,9 +234,9 @@ function getActiveStorefrontPlugins() {
   });
 }
 
-function listCatalogWithStatus({ search = '', category = 'all' } = {}) {
-  ensureSystemPlugins();
-  const installed = listInstalledPlugins();
+async function listCatalogWithStatus({ search = '', category = 'all' } = {}) {
+  await ensureSystemPlugins();
+  const installed = await listInstalledPlugins();
   const bySlug = new Map(installed.map(p => [p.slug, p]));
   const q = String(search || '').trim().toLowerCase();
   const cat = String(category || 'all').trim().toLowerCase();
@@ -261,21 +259,20 @@ function listCatalogWithStatus({ search = '', category = 'all' } = {}) {
     });
 }
 
-function installPluginBySlug(slug, admin, { activate = false } = {}) {
-  ensureSystemPlugins();
+async function installPluginBySlug(slug, admin, { activate = false } = {}) {
+  await ensureSystemPlugins();
   const cleanSlug = String(slug || '').trim().toLowerCase();
   const entry = PLUGIN_CATALOG.find(p => p.slug === cleanSlug);
   if (!entry) throw new Error('Requested plugin was not found in the available plugin directory.');
 
-  const existing = db.prepare(`SELECT * FROM plugins WHERE slug = ?`).get(cleanSlug);
+  const existing = await db.get('SELECT * FROM plugins WHERE slug = ?', cleanSlug);
   if (existing) {
     throw new Error(`"${entry.name}" is already installed.`);
   }
 
-  const info = db.prepare(`
-    INSERT INTO plugins (slug, name, description, author, version, latest_version, category, is_active, is_system, config_json, manifest_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-  `).run(
+  const info = await db.run(
+    `INSERT INTO plugins (slug, name, description, author, version, latest_version, category, is_active, is_system, config_json, manifest_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     entry.slug,
     entry.name,
     entry.description,
@@ -288,8 +285,8 @@ function installPluginBySlug(slug, admin, { activate = false } = {}) {
     JSON.stringify({ features: entry.features || [] })
   );
 
-  const created = sanitizePluginRow(db.prepare('SELECT * FROM plugins WHERE id = ?').get(Number(info.lastInsertRowid)));
-  logActivity({
+  const created = sanitizePluginRow(await db.get('SELECT * FROM plugins WHERE id = ?', Number(info.lastInsertRowid)));
+  await logActivity({
     admin,
     action: 'INSTALL_PLUGIN',
     entityType: 'plugin',
@@ -299,8 +296,8 @@ function installPluginBySlug(slug, admin, { activate = false } = {}) {
   return created;
 }
 
-function installCustomPluginManifest(rawManifest, admin) {
-  ensureSystemPlugins();
+async function installCustomPluginManifest(rawManifest, admin) {
+  await ensureSystemPlugins();
   if (!rawManifest || typeof rawManifest !== 'object') {
     throw new Error('Invalid plugin package format. Provide a valid JSON plugin manifest.');
   }
@@ -321,17 +318,16 @@ function installCustomPluginManifest(rawManifest, admin) {
     throw new Error('Cannot overwrite a protected essential system component.');
   }
 
-  const existing = db.prepare(`SELECT * FROM plugins WHERE slug = ?`).get(slug);
+  const existing = await db.get('SELECT * FROM plugins WHERE slug = ?', slug);
   if (existing) throw new Error(`A plugin with slug "${slug}" is already installed.`);
 
   const safeConfig = (rawManifest.default_config && typeof rawManifest.default_config === 'object' && !Array.isArray(rawManifest.default_config))
     ? rawManifest.default_config
     : {};
 
-  const info = db.prepare(`
-    INSERT INTO plugins (slug, name, description, author, version, latest_version, category, is_active, is_system, config_json, manifest_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
-  `).run(
+  const info = await db.run(
+    `INSERT INTO plugins (slug, name, description, author, version, latest_version, category, is_active, is_system, config_json, manifest_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
     slug,
     name,
     description,
@@ -343,8 +339,8 @@ function installCustomPluginManifest(rawManifest, admin) {
     JSON.stringify({ custom: true })
   );
 
-  const created = sanitizePluginRow(db.prepare('SELECT * FROM plugins WHERE id = ?').get(Number(info.lastInsertRowid)));
-  logActivity({
+  const created = sanitizePluginRow(await db.get('SELECT * FROM plugins WHERE id = ?', Number(info.lastInsertRowid)));
+  await logActivity({
     admin,
     action: 'INSTALL_CUSTOM_PLUGIN',
     entityType: 'plugin',
@@ -354,17 +350,17 @@ function installCustomPluginManifest(rawManifest, admin) {
   return created;
 }
 
-function togglePluginActivation(id, active, admin) {
-  ensureSystemPlugins();
-  const row = db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(Number(id));
+async function togglePluginActivation(id, active, admin) {
+  await ensureSystemPlugins();
+  const row = await db.get('SELECT * FROM plugins WHERE id = ?', Number(id));
   if (!row) throw new Error('Plugin not found.');
   if (row.is_system && !active) {
     throw new Error(`"${row.name}" is an essential system component and cannot be deactivated.`);
   }
   const nextVal = active ? 1 : 0;
-  db.prepare(`UPDATE plugins SET is_active = ?, updated_at = datetime('now') WHERE id = ?`).run(nextVal, row.id);
-  const updated = sanitizePluginRow(db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(row.id));
-  logActivity({
+  await db.run('UPDATE plugins SET is_active = ?, updated_at = NOW() WHERE id = ?', nextVal, row.id);
+  const updated = sanitizePluginRow(await db.get('SELECT * FROM plugins WHERE id = ?', row.id));
+  await logActivity({
     admin,
     action: active ? 'ACTIVATE_PLUGIN' : 'DEACTIVATE_PLUGIN',
     entityType: 'plugin',
@@ -374,9 +370,9 @@ function togglePluginActivation(id, active, admin) {
   return updated;
 }
 
-function updatePluginVersion(id, admin) {
-  ensureSystemPlugins();
-  const row = db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(Number(id));
+async function updatePluginVersion(id, admin) {
+  await ensureSystemPlugins();
+  const row = await db.get('SELECT * FROM plugins WHERE id = ?', Number(id));
   if (!row) throw new Error('Plugin not found.');
   const catEntry = PLUGIN_CATALOG.find(p => p.slug === row.slug);
   const targetVer = catEntry ? catEntry.latest_version : row.latest_version;
@@ -388,11 +384,10 @@ function updatePluginVersion(id, admin) {
   const curCfg = safeJsonParse(row.config_json, {});
   const nextCfg = Object.assign({}, catEntry?.default_config || {}, curCfg);
 
-  db.prepare(`
-    UPDATE plugins
-    SET version = ?, latest_version = ?, description = ?, config_json = ?, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(
+  await db.run(
+    `UPDATE plugins
+     SET version = ?, latest_version = ?, description = ?, config_json = ?, updated_at = NOW()
+     WHERE id = ?`,
     targetVer,
     targetVer,
     catEntry ? catEntry.description : row.description,
@@ -400,8 +395,8 @@ function updatePluginVersion(id, admin) {
     row.id
   );
 
-  const updated = sanitizePluginRow(db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(row.id));
-  logActivity({
+  const updated = sanitizePluginRow(await db.get('SELECT * FROM plugins WHERE id = ?', row.id));
+  await logActivity({
     admin,
     action: 'UPDATE_PLUGIN',
     entityType: 'plugin',
@@ -411,9 +406,9 @@ function updatePluginVersion(id, admin) {
   return updated;
 }
 
-function updatePluginConfig(id, configPatch, admin) {
-  ensureSystemPlugins();
-  const row = db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(Number(id));
+async function updatePluginConfig(id, configPatch, admin) {
+  await ensureSystemPlugins();
+  const row = await db.get('SELECT * FROM plugins WHERE id = ?', Number(id));
   if (!row) throw new Error('Plugin not found.');
   if (!configPatch || typeof configPatch !== 'object' || Array.isArray(configPatch)) {
     throw new Error('Invalid plugin settings payload.');
@@ -431,9 +426,9 @@ function updatePluginConfig(id, configPatch, admin) {
 
   const curCfg = safeJsonParse(row.config_json, {});
   const merged = Object.assign({}, curCfg, configPatch);
-  db.prepare(`UPDATE plugins SET config_json = ?, updated_at = datetime('now') WHERE id = ?`).run(JSON.stringify(merged), row.id);
-  const updated = sanitizePluginRow(db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(row.id));
-  logActivity({
+  await db.run('UPDATE plugins SET config_json = ?, updated_at = NOW() WHERE id = ?', JSON.stringify(merged), row.id);
+  const updated = sanitizePluginRow(await db.get('SELECT * FROM plugins WHERE id = ?', row.id));
+  await logActivity({
     admin,
     action: 'CONFIGURE_PLUGIN',
     entityType: 'plugin',
@@ -443,14 +438,14 @@ function updatePluginConfig(id, configPatch, admin) {
   return updated;
 }
 
-function checkPluginUpdates() {
-  ensureSystemPlugins();
-  const installed = listInstalledPlugins();
+async function checkPluginUpdates() {
+  await ensureSystemPlugins();
+  const installed = await listInstalledPlugins();
   let updatesAvailable = 0;
   for (const inst of installed) {
     const cat = PLUGIN_CATALOG.find(c => c.slug === inst.slug);
     if (cat && compareSemver(cat.latest_version, inst.latest_version) > 0) {
-      db.prepare(`UPDATE plugins SET latest_version = ? WHERE id = ?`).run(cat.latest_version, inst.id);
+      await db.run('UPDATE plugins SET latest_version = ? WHERE id = ?', cat.latest_version, inst.id);
     }
     if (cat && compareSemver(cat.latest_version, inst.version) > 0) {
       updatesAvailable++;
@@ -459,13 +454,13 @@ function checkPluginUpdates() {
   return {
     checked_at: new Date().toISOString(),
     updates_available: updatesAvailable,
-    plugins: listInstalledPlugins()
+    plugins: await listInstalledPlugins()
   };
 }
 
-function deletePlugin(id, admin) {
-  ensureSystemPlugins();
-  const row = db.prepare(`SELECT * FROM plugins WHERE id = ?`).get(Number(id));
+async function deletePlugin(id, admin) {
+  await ensureSystemPlugins();
+  const row = await db.get('SELECT * FROM plugins WHERE id = ?', Number(id));
   if (!row) throw new Error('Plugin not found.');
   if (row.is_system) {
     const err = new Error(`"${row.name}" is an essential system component and cannot be deleted.`);
@@ -475,8 +470,8 @@ function deletePlugin(id, admin) {
   if (row.is_active) {
     throw new Error(`Please deactivate "${row.name}" before removing it.`);
   }
-  db.prepare(`DELETE FROM plugins WHERE id = ?`).run(row.id);
-  logActivity({
+  await db.run('DELETE FROM plugins WHERE id = ?', row.id);
+  await logActivity({
     admin,
     action: 'DELETE_PLUGIN',
     entityType: 'plugin',
@@ -499,7 +494,7 @@ function getWordPressBridgeStatus() {
 async function fetchWordPressBridgePosts() {
   const wpUrl = String(process.env.WP_SITE_URL || '').trim().replace(/\/+$/, '');
   if (!wpUrl) return { configured: false, posts: [] };
-  const row = db.prepare(`SELECT is_active, config_json FROM plugins WHERE slug = 'wordpress-rest-bridge'`).get();
+  const row = await db.get("SELECT is_active, config_json FROM plugins WHERE slug = 'wordpress-rest-bridge'");
   if (!row || !row.is_active) return { configured: true, active: false, posts: [] };
   const cfg = safeJsonParse(row.config_json, { post_limit: 5 });
   const limit = Math.min(20, Math.max(1, Number(cfg.post_limit) || 5));

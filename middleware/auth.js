@@ -21,59 +21,64 @@ function cookieOptions(maxAgeMs) {
   };
 }
 
-function createAdminSession(adminId, req) {
+async function createAdminSession(adminId, req) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const csrfToken = crypto.randomBytes(24).toString('hex');
   const tokenHash = hashToken(rawToken);
+  const nowIso = new Date().toISOString();
   const expiresAt = new Date(Date.now() + SESSION_TTL_HOURS * 3600 * 1000).toISOString();
 
-  db.prepare(`DELETE FROM admin_sessions WHERE expires_at <= datetime('now')`).run();
-  db.prepare(`
-    INSERT INTO admin_sessions (token_hash, admin_id, csrf_token, ip, user_agent, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
+  await db.run('DELETE FROM admin_sessions WHERE expires_at <= ?', nowIso);
+  await db.run(
+    `INSERT INTO admin_sessions (token_hash, admin_id, csrf_token, ip, user_agent, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
     tokenHash,
     adminId,
     csrfToken,
     req.ip || '',
-    String(req.get('user-agent') || '').slice(0, 255),
+    String(req.get('user-agent') || '').slice(0, 191),
     expiresAt
   );
 
   return { rawToken, csrfToken, expiresAt };
 }
 
-function requireAdmin(req, res, next) {
-  const rawToken = req.cookies?.[ADMIN_COOKIE];
-  if (!rawToken) {
-    return res.status(401).json({ error: 'Authentication required' });
-  }
-  const tokenHash = hashToken(rawToken);
-  const row = db.prepare(`
-    SELECT s.id AS session_id, s.csrf_token, s.expires_at,
-           a.id AS admin_id, a.name, a.email, a.role, a.is_active
-    FROM admin_sessions s
-    JOIN admins a ON a.id = s.admin_id
-    WHERE s.token_hash = ?
-  `).get(tokenHash);
-
-  if (!row || !row.is_active || new Date(row.expires_at).getTime() <= Date.now()) {
-    if (row) {
-      db.prepare('DELETE FROM admin_sessions WHERE id = ?').run(row.session_id);
+async function requireAdmin(req, res, next) {
+  try {
+    const rawToken = req.cookies?.[ADMIN_COOKIE];
+    if (!rawToken) {
+      return res.status(401).json({ error: 'Authentication required' });
     }
-    res.clearCookie(ADMIN_COOKIE, { path: '/' });
-    return res.status(401).json({ error: 'Session expired or invalid' });
-  }
+    const tokenHash = hashToken(rawToken);
+    const row = await db.get(
+      `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
+              a.id AS admin_id, a.name, a.email, a.role, a.is_active
+       FROM admin_sessions s
+       JOIN admins a ON a.id = s.admin_id
+       WHERE s.token_hash = ?`,
+      tokenHash
+    );
 
-  req.admin = {
-    id: row.admin_id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    sessionId: row.session_id
-  };
-  req.csrfToken = row.csrf_token;
-  next();
+    if (!row || !row.is_active || new Date(row.expires_at).getTime() <= Date.now()) {
+      if (row) {
+        await db.run('DELETE FROM admin_sessions WHERE id = ?', row.session_id);
+      }
+      res.clearCookie(ADMIN_COOKIE, { path: '/' });
+      return res.status(401).json({ error: 'Session expired or invalid' });
+    }
+
+    req.admin = {
+      id: row.admin_id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      sessionId: row.session_id
+    };
+    req.csrfToken = row.csrf_token;
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 function requireCsrf(req, res, next) {
@@ -101,34 +106,39 @@ function requireRole(...allowedRoles) {
   };
 }
 
-function createCustomerSession(customerId) {
+async function createCustomerSession(customerId) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(rawToken);
+  const nowIso = new Date().toISOString();
   const expiresAt = new Date(Date.now() + CUSTOMER_TTL_DAYS * 86400 * 1000).toISOString();
 
-  db.prepare(`DELETE FROM customer_sessions WHERE expires_at <= datetime('now')`).run();
-  db.prepare(`
-    INSERT INTO customer_sessions (token_hash, customer_id, expires_at)
-    VALUES (?, ?, ?)
-  `).run(tokenHash, customerId, expiresAt);
+  await db.run('DELETE FROM customer_sessions WHERE expires_at <= ?', nowIso);
+  await db.run(
+    `INSERT INTO customer_sessions (token_hash, customer_id, expires_at)
+     VALUES (?, ?, ?)`,
+    tokenHash,
+    customerId,
+    expiresAt
+  );
 
   return { rawToken, expiresAt };
 }
 
-function getCustomerFromRequest(req) {
+async function getCustomerFromRequest(req) {
   const rawToken = req.cookies?.[CUSTOMER_COOKIE];
   if (!rawToken) return null;
   const tokenHash = hashToken(rawToken);
-  const row = db.prepare(`
-    SELECT s.id AS session_id, s.expires_at,
-           c.id, c.name, c.email, c.phone, c.address
-    FROM customer_sessions s
-    JOIN customers c ON c.id = s.customer_id
-    WHERE s.token_hash = ?
-  `).get(tokenHash);
+  const row = await db.get(
+    `SELECT s.id AS session_id, s.expires_at,
+            c.id, c.name, c.email, c.phone, c.address
+     FROM customer_sessions s
+     JOIN customers c ON c.id = s.customer_id
+     WHERE s.token_hash = ?`,
+    tokenHash
+  );
 
   if (!row || new Date(row.expires_at).getTime() <= Date.now()) {
-    if (row) db.prepare('DELETE FROM customer_sessions WHERE id = ?').run(row.session_id);
+    if (row) await db.run('DELETE FROM customer_sessions WHERE id = ?', row.session_id);
     return null;
   }
   return {
