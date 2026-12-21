@@ -7205,6 +7205,28 @@
         display: none !important
       }
     }
+
+    #ldr.out,
+    .wa .wp,
+    .sl:not(.on),
+    .sl .bg,
+    .sl:before,
+    .sk,
+    .cat:before,
+    .cat:after,
+    .fb:after,
+    .fs:after,
+    .big:after,
+    .ab-hero:before {
+      pointer-events: none
+    }
+
+    .sl.on .tx,
+    .sl.on .tx .bt,
+    .sl.on .tx .btn {
+      position: relative;
+      z-index: 3
+    }
   </style>
 </head>
 
@@ -7262,7 +7284,7 @@
     const D = {
       cats: [{ n: '916 Gold Jewellery', img: I(5), d: 'Timeless 916 gold jewellery' }, { n: '92.5 Sterling Silver', img: 'images/cat-silver.jpg', d: 'Elegant, affordable Zilara silver' }, { n: MCAT, img: 'images/cat-mugappu.jpg', d: 'Traditional polished gold mugappu chains' }, { n: 'Customized Jewellery', img: 'images/cat-custom.jpg', d: 'Bespoke & heirloom designs' }],
       colls: ['Earrings', 'Bangle & Bracelets', 'Rings', 'Necklace'],
-      banners: [{ t: 'Shree Devi Jewellers', h: 'The Shree Devi Jewellery Experience', s: 'Gold, Silver & Mugappu Chain.', i: 'images/hero-experience.jpg', b: 'Explore Collection' }, { t: '916 Gold Jewellery', h: 'Traditional Heritage, Modern Grace', s: 'Crafted with unmatched expertise for every milestone.', i: 'images/hero2.jpg', b: 'Shop Gold' }, { t: 'Mugappu Chain', h: 'Traditional Mugappu, Timeless Grace', s: 'Celebrate timeless tradition with our elegant Mugappu Chains, crafted to add a touch of heritage, beauty, and grace to every special occasion.', i: 'images/hero-mugappu.jpg', b: 'Shop Mugappu', l: '#/shop/' + encodeURIComponent(MCAT) }, { t: 'Our Specialty', h: 'Customized Jewellery', s: 'Bring your dream designs to life with our bespoke services.', i: 'images/hero4.jpg', b: 'Enquire Now' }],
+      banners: [{ t: 'Shree Devi Jewellers', h: 'The Shree Devi Jewellery Experience', s: 'Gold, Silver & Mugappu Chain.', i: 'images/hero-experience.jpg', b: 'Explore Collection', l: '#/shop/' }, { t: '916 Gold Jewellery', h: 'Traditional Heritage, Modern Grace', s: 'Crafted with unmatched expertise for every milestone.', i: 'images/hero2.jpg', b: 'Shop Gold', l: '#/shop/' + encodeURIComponent('916 Gold Jewellery') }, { t: 'Mugappu Chain', h: 'Traditional Mugappu, Timeless Grace', s: 'Celebrate timeless tradition with our elegant Mugappu Chains, crafted to add a touch of heritage, beauty, and grace to every special occasion.', i: 'images/hero-mugappu.jpg', b: 'Shop Mugappu', l: '#/shop/' + encodeURIComponent(MCAT) }, { t: 'Our Specialty', h: 'Customized Jewellery', s: 'Bring your dream designs to life with our bespoke services.', i: 'images/hero4.jpg', b: 'Enquire Now', l: '#/shop/' + encodeURIComponent('Customized Jewellery') }],
       promo_banners: [],
       rate_categories: [],
       rates: null,
@@ -7275,15 +7297,35 @@
     let S = Object.assign({}, D);
     let storefrontLoaded = false, storefrontSig = '';
     function mIco(icon, sz = 15) { const lib = window.SDJ_LUCIDE; if (!icon || !lib) return ''; const s = lib.renderSvg(icon, { size: sz }); return s ? `<span class=nav-ico>${s}</span>` : '' }
+    function normUrl(raw, fallback = '#/') {
+      let u = String(raw ?? '').trim();
+      if (!u) u = String(fallback ?? '').trim() || '#/';
+      if (!u) return '#/';
+      if (/^(javascript|data|vbscript):/i.test(u)) return '#/';
+      try {
+        if (typeof location !== 'undefined' && location.origin && u.startsWith(location.origin + '/#/')) {
+          return u.slice(location.origin.length + 1);
+        }
+      } catch (_) {}
+      if (/^\/#\//.test(u)) return u.slice(1);
+      if (/^#(?!\/)/.test(u)) return '#/' + u.slice(1);
+      if (/^#\//.test(u) || /^(https?:|tel:|mailto:|sms:)/i.test(u)) return u;
+      if (/^\+?[\d\s()-]{7,}$/.test(u)) return 'tel:' + u.replace(/[^\d+]/g, '');
+      if (/^(wa\.me|api\.whatsapp\.com|www\.|(?:[a-z0-9-]+\.)+(?:com|in|org|net|co|io|site)(?:\/|$))/i.test(u)) return 'https://' + u;
+      if (u.startsWith('/')) return '#' + u;
+      return '#/' + u;
+    }
     function getBtnCfg(key, defUrl, pageName, buttonName) {
       const mp = S.button_links_map || {};
-      let b = key && mp[key];
+      const cleanKey = String(key || '').trim();
+      let b = cleanKey && (mp[cleanKey] || mp[cleanKey.toLowerCase()]);
       if (!b && Array.isArray(S.button_links) && (pageName || buttonName)) {
         b = S.button_links.find(x => (!pageName || String(x.page_name).toLowerCase() === String(pageName).toLowerCase()) && (!buttonName || String(x.button_name).toLowerCase() === String(buttonName).toLowerCase()));
       }
-      if (!b) return { enabled: true, url: defUrl, target: '_self', attrs: `href="${esc(defUrl)}"` };
+      const dUrl = normUrl(defUrl, '#/');
+      if (!b) return { enabled: true, url: dUrl, target: '_self', attrs: `href="${esc(dUrl)}"` };
       if (!b.is_enabled) return { enabled: false, url: '', target: '_self', attrs: '' };
-      const u = b.button_url || defUrl;
+      const u = normUrl(b.button_url, dUrl);
       const tgt = b.link_target === '_blank' ? ' target="_blank" rel="noopener"' : '';
       return { enabled: true, url: u, target: b.link_target || '_self', attrs: `href="${esc(u)}"${tgt}` };
     }
@@ -7997,7 +8039,7 @@
       const linkStyle = nCol ? ` style="${nCol}"` : '';
       const renderMenuSvg = ic => ic && window.SDJ_LUCIDE ? window.SDJ_LUCIDE.renderSvg(ic, { size: 20 }) : '';
       const subLink = (ch, isSub) => {
-        const u = esc(ch.url || '#/'), t = ch.open_in_new_tab ? ' target=_blank rel=noopener' : '';
+        const u = esc(normUrl(ch.url, '#/')), t = ch.open_in_new_tab ? ' target=_blank rel=noopener' : '';
         const icSvg = ch.icon ? renderMenuSvg(ch.icon) : '';
         if (icSvg) return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=ico>${icSvg}</span><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
         return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
@@ -8007,7 +8049,7 @@
           const children = Array.isArray(grp.children) ? grp.children : [];
           const hIco = grp.icon ? mIco(grp.icon, 16) + ' ' : '';
           if (!children.length) {
-            return `<div><h4><a class=mh href="${esc(grp.url || m.url || '#/')}"${grp.open_in_new_tab ? ' target=_blank rel=noopener' : ''}>${hIco}${esc(grp.label)}</a></h4></div>`;
+            return `<div><h4><a class=mh href="${esc(normUrl(grp.url || m.url, '#/'))}"${grp.open_in_new_tab ? ' target=_blank rel=noopener' : ''}>${hIco}${esc(grp.label)}</a></h4></div>`;
           }
           return `<div><h4>${hIco}${esc(grp.label)}</h4>${children.map(ch => subLink(ch, false) + (Array.isArray(ch.children) ? ch.children.map(gch => subLink(gch, true)).join('') : '')).join('')}</div>`;
         }).join('');
@@ -8027,13 +8069,13 @@
         const navItems = S.menus.map(m => {
           const mType = m.menu_type || m.mega_key || 'link';
           const lbl = esc(m.label || m.title || '');
-          const url = esc(m.url || '#/');
+          const url = esc(normUrl(m.url, '#/'));
           const tgt = m.open_in_new_tab ? ' target=_blank rel=noopener' : '';
           if (!lbl) return '';
           if (megaMap[mType]) {
             const mm = megaMap[mType];
             const inner = (Array.isArray(m.children) && m.children.length) ? renderMegaFromDb(m, mm) : mm.inner;
-            return dd(esc(m.url || mm.href), lbl, inner, mm.cls, tgt, m.icon || '');
+            return dd(esc(normUrl(m.url || mm.href, '#/')), lbl, inner, mm.cls, tgt, m.icon || '');
           }
           if (Array.isArray(m.children) && m.children.length) {
             return dd(url, lbl, renderCustomDropdown(m), 'cust', tgt, m.icon || '');
@@ -8056,7 +8098,7 @@ ${dd('#/shop/', 'Gift Store', giftM, 'gift')}
     /* dropdown behaviour: tap/click toggles on touch & mobile, hover opens on desktop & tablet */
     addEventListener('click', e => {
       const a = e.target.closest('.nav li.dd>a');
-      if (a) { if (matchMedia('(hover:none)').matches || innerWidth <= 760) { e.preventDefault(); const li = a.parentNode, o = !li.classList.contains('open'); document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild.setAttribute('aria-expanded', 'false') }); if (o) { li.classList.add('open'); a.setAttribute('aria-expanded', 'true') } } return }
+      if (a) { if ((!matchMedia('(any-hover:hover)').matches && matchMedia('(hover:none)').matches) || innerWidth <= 760) { e.preventDefault(); const li = a.parentNode, o = !li.classList.contains('open'); document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild.setAttribute('aria-expanded', 'false') }); if (o) { li.classList.add('open'); a.setAttribute('aria-expanded', 'true') } } return }
       if (e.target.closest('.mm a') || e.target.closest('.nav>div>ul>li:not(.dd)>a')) { document.querySelectorAll('.nav li.dd.open').forEach(x => x.classList.remove('open')); const nw = $('.navwrap'); if (nw && innerWidth <= 760) nw.classList.remove('open'); return }
       if (!e.target.closest('.nav')) { document.querySelectorAll('.nav li.dd.open').forEach(x => x.classList.remove('open')) }
     });
@@ -8209,7 +8251,7 @@ ${navHTML()}</header>`
       const out = p.stock_qty !== undefined && p.stock_qty <= 0;
       const pWaDef = 'https://wa.me/' + WA_NUM + '?text=' + encodeURIComponent('Hello, I am interested in ' + (p.name || p.sku || p.cat));
       const pWaCfg = getBtnCfg('product_whatsapp', pWaDef, 'Product Page', 'Enquire on WhatsApp');
-      const wa = pWaCfg.enabled ? `<a class="btn d" ${pWaCfg.target === '_self' ? '' : `target=_blank rel=noopener`} href="${esc(pWaCfg.url)}">Enquire on WhatsApp</a>` : '';
+      const wa = pWaCfg.enabled ? `<a class="btn d" ${pWaCfg.attrs}>Enquire on WhatsApp</a>` : '';
       const wg = p.wt && !bl ? p.wt + ' g' : '', ds = p.desc || (bl ? 'Product description' : '');
       const pdv = Object.assign({ category: true, purity: true, sku: true, weight: true, style: false, stock: false }, S.product_detail_visibility || PDV || {});
       const visRow = (on, a, b) => (on && b !== '' && b !== undefined && b !== null) ? row(a, b) : '';
@@ -8644,14 +8686,16 @@ ${pinfo(p)}</div></div></section>
       const c = cs.content || {};
       const ds = cs.design || {};
       const imgs = Array.isArray(c.images) ? c.images : [];
+      const pb = c.primary_btn_text ? getBtnCfg(c.primary_btn_key || '', normUrl(c.primary_btn_url, '#/shop/'), cs.target_page || '', c.primary_btn_text) : null;
+      const sb = c.secondary_btn_text ? getBtnCfg(c.secondary_btn_key || '', normUrl(c.secondary_btn_url, '#/contact'), cs.target_page || '', c.secondary_btn_text) : null;
       const btns = [
-        c.primary_btn_text ? `<a class="btn" href="${esc(c.primary_btn_url || '#/shop/')}"${c.primary_btn_target === '_blank' ? ' target="_blank" rel="noopener"' : ''}>${esc(c.primary_btn_text)}</a>` : '',
-        c.secondary_btn_text ? `<a class="btn o2" href="${esc(c.secondary_btn_url || '#/contact')}"${c.secondary_btn_target === '_blank' ? ' target="_blank" rel="noopener"' : ''}>${esc(c.secondary_btn_text)}</a>` : ''
+        pb && pb.enabled ? `<a class="btn" href="${esc(pb.url)}"${(pb.target === '_blank' || c.primary_btn_target === '_blank') ? ' target="_blank" rel="noopener"' : ''}>${esc(c.primary_btn_text)}</a>` : '',
+        sb && sb.enabled ? `<a class="btn o2" href="${esc(sb.url)}"${(sb.target === '_blank' || c.secondary_btn_target === '_blank') ? ' target="_blank" rel="noopener"' : ''}>${esc(c.secondary_btn_text)}</a>` : ''
       ].filter(Boolean).join('');
       const headBlock = `${c.eyebrow ? `<span class=eyebrow>${esc(c.eyebrow)}</span>` : ''}${c.heading ? `<h2>${c.heading}</h2>` : ''}${c.subheading ? `<p class=sdj-csec-sub>${esc(c.subheading)}</p>` : ''}`;
       const bodyBlock = c.text ? `<div class=sdj-csec-body>${c.text}</div>` : '';
       const btnsBlock = btns ? `<div class=sdj-csec-btns>${btns}</div>` : '';
-      const imgsBlock = imgs.length ? `<div class=sdj-csec-imgs>${imgs.map(im => `<figure class="sdj-csec-card" style="margin:0">${im.link_url ? `<a href="${esc(im.link_url)}">` : ''}<img src="${esc(im.url)}" alt="${esc(im.alt || c.heading || 'Jewellery showcase')}" loading=lazy>${im.link_url ? '</a>' : ''}${im.caption ? `<figcaption class=sdj-csec-cap>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '';
+      const imgsBlock = imgs.length ? `<div class=sdj-csec-imgs>${imgs.map(im => `<figure class="sdj-csec-card" style="margin:0">${im.link_url ? `<a href="${esc(normUrl(im.link_url, '#/'))}">` : ''}<img src="${esc(im.url)}" alt="${esc(im.alt || c.heading || 'Jewellery showcase')}" loading=lazy>${im.link_url ? '</a>' : ''}${im.caption ? `<figcaption class=sdj-csec-cap>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : '';
 
       let inner = '';
       if (cs.layout_type === 'split_media') {
