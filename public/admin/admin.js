@@ -28,6 +28,8 @@
     mediaSearch: '',
     mediaPageGroup: 'all',
     mediaType: 'all',
+    pdvSelectedCatId: '',
+    pdvDraft: null,
     cms: null,
     pluginsData: null,
     enquiries: [],
@@ -357,10 +359,16 @@
         state.categories = cats.categories;
         state.collections = cats.collections;
         state.content = cRes.content || state.content;
+        state.pdvDraft = null;
       } else if (tab === 'categories') {
-        const cats = await api('/api/admin/categories');
+        const [cats, cRes] = await Promise.all([
+          api('/api/admin/categories'),
+          api('/api/admin/content')
+        ]);
         state.categories = cats.categories;
         state.collections = cats.collections;
+        state.content = cRes.content || state.content;
+        state.pdvDraft = null;
       } else if (tab === 'rates') {
         state.rates = await api('/api/admin/rates');
       } else if (tab === 'orders') {
@@ -1170,29 +1178,85 @@
     });
   }
 
+  const PDV_FIELDS = [
+    ['category', 'Category', 'e.g. Mugappu Chain'],
+    ['purity', 'Purity', 'e.g. Polished Gold'],
+    ['sku', 'SKU', 'e.g. GPSMCH004'],
+    ['weight', 'Approx. Weight', 'e.g. 31.3 g'],
+    ['style', 'Style', 'Existing style value'],
+    ['stock', 'Stock', 'Existing stock / availability']
+  ];
+  const DEFAULT_PDV_FLAGS = { category: true, purity: true, sku: true, weight: true, style: false, stock: false };
+
+  function normalizePdvFlags(raw = {}, fallback = DEFAULT_PDV_FLAGS) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    const fb = (fallback && typeof fallback === 'object') ? fallback : DEFAULT_PDV_FLAGS;
+    return {
+      category: r.category !== undefined ? Boolean(r.category) : Boolean(fb.category ?? true),
+      purity: r.purity !== undefined ? Boolean(r.purity) : Boolean(fb.purity ?? true),
+      sku: r.sku !== undefined ? Boolean(r.sku) : Boolean(fb.sku ?? true),
+      weight: r.weight !== undefined ? Boolean(r.weight) : (r.gram !== undefined ? Boolean(r.gram) : Boolean(fb.weight ?? true)),
+      style: r.style !== undefined ? Boolean(r.style) : Boolean(fb.style ?? false),
+      stock: r.stock !== undefined ? Boolean(r.stock) : Boolean(fb.stock ?? false)
+    };
+  }
+
+  function ensurePdvDraft() {
+    if (!state.pdvDraft) {
+      const src = state.content?.product_detail_visibility || {};
+      const base = normalizePdvFlags(src, DEFAULT_PDV_FLAGS);
+      const byCat = {};
+      const srcByCat = (src.by_category && typeof src.by_category === 'object') ? src.by_category : {};
+      Object.entries(srcByCat).forEach(([cid, val]) => {
+        byCat[String(cid)] = normalizePdvFlags(val, base);
+      });
+      (state.categories || []).forEach(c => {
+        const cid = String(c.id);
+        byCat[cid] = normalizePdvFlags(srcByCat[cid] || byCat[cid] || {}, base);
+      });
+      state.pdvDraft = { ...base, by_category: byCat };
+    }
+    return state.pdvDraft;
+  }
+
   function renderProducts() {
     const selCount = state.selectedProducts.size;
-    const pdv = state.content?.product_detail_visibility || {
-      category: true, purity: true, sku: true, weight: true, style: false, stock: false
-    };
-    const pdvFields = [
-      ['category', 'Category', 'e.g. Mugappu Chain'],
-      ['purity', 'Purity', 'e.g. Polished Gold'],
-      ['sku', 'SKU', 'e.g. GPSMCH004'],
-      ['weight', 'Approx. Weight', 'e.g. 31.3 g'],
-      ['style', 'Style', 'Existing style value'],
-      ['stock', 'Stock', 'Existing stock / availability']
-    ];
+    const draft = ensurePdvDraft();
+    const cats = state.categories || [];
+    if (cats.length && (!state.pdvSelectedCatId || !cats.some(c => String(c.id) === String(state.pdvSelectedCatId)))) {
+      state.pdvSelectedCatId = String(cats[0].id);
+    }
+    const selCatId = String(state.pdvSelectedCatId || '');
+    const selCat = cats.find(c => String(c.id) === selCatId) || null;
+    const pdv = selCatId ? normalizePdvFlags(draft.by_category?.[selCatId] || {}, draft) : normalizePdvFlags(draft, DEFAULT_PDV_FLAGS);
+    const countShown = cfg => PDV_FIELDS.filter(([k]) => Boolean(cfg[k])).length;
     return `
       <div class="panel" style="margin-bottom:18px">
         <div class="panel-head">
-          <h3>Frontend Product Detail Visibility (Show / Hide)</h3>
+          <h3>Category-Wise Product Specification Visibility (Show / Hide)</h3>
           <button class="btn btn-plum btn-sm" id="save-pdv-btn">Save Visibility Settings</button>
         </div>
         <div class="panel-body">
-          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Control independently which product specifications appear on customer-facing product pages. Hiding a field keeps all stored database product data intact.</p>
+          <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Select a product category below and configure independently which product specifications appear on customer-facing product pages for that category. Hiding a field keeps all stored database product data intact.</p>
+          ${cats.length ? `
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px">
+              <label for="pdv-cat-sel" style="font-size:13px;font-weight:600;color:var(--plum);white-space:nowrap">Product Category:</label>
+              <select id="pdv-cat-sel" style="max-width:260px;min-width:190px;padding:7px 10px;border:1px solid #d9c2a6;border-radius:6px;background:#fff;color:var(--plum);font-weight:600">
+                ${cats.map(c => `<option value="${c.id}" ${String(c.id) === selCatId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+              </select>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                ${cats.map(c => {
+                  const cid = String(c.id);
+                  const cCfg = normalizePdvFlags(draft.by_category?.[cid] || {}, draft);
+                  const active = cid === selCatId;
+                  return `<button type="button" class="btn btn-sm ${active ? 'btn-plum' : 'btn-outline'} pdv-cat-pill" data-cid="${cid}" style="padding:5px 10px;font-size:12px">${esc(c.name)} <span class="pdv-pill-cnt" data-cid="${cid}" style="opacity:.85">(${countShown(cCfg)}/${PDV_FIELDS.length})</span></button>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+          ${selCat ? `<div style="font-size:12.5px;color:var(--plum);margin-bottom:10px">Editing specifications for <strong>${esc(selCat.name)}</strong> (${countShown(pdv)} of ${PDV_FIELDS.length} visible)</div>` : ''}
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
-            ${pdvFields.map(([k, lbl, ex]) => `
+            ${PDV_FIELDS.map(([k, lbl, ex]) => `
               <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px;cursor:pointer">
                 <span>
                   <b style="display:block;font-size:13.5px;color:var(--plum)">${lbl}</b>
@@ -1294,24 +1358,60 @@
   }
 
   function bindProductsEvents() {
+    const pdvCatSel = document.getElementById('pdv-cat-sel');
+    if (pdvCatSel) {
+      pdvCatSel.onchange = () => {
+        state.pdvSelectedCatId = String(pdvCatSel.value || '');
+        render();
+      };
+    }
+    root.querySelectorAll('.pdv-cat-pill').forEach(btn => {
+      btn.onclick = () => {
+        state.pdvSelectedCatId = String(btn.dataset.cid || '');
+        render();
+      };
+    });
     root.querySelectorAll('.pdv-chk').forEach(chk => {
       chk.onchange = () => {
-        const b = root.querySelector(`.pdv-state[data-k="${chk.dataset.k}"]`);
+        const k = chk.dataset.k;
+        const b = root.querySelector(`.pdv-state[data-k="${k}"]`);
         if (b) {
           b.textContent = chk.checked ? 'Show' : 'Hide';
           b.className = `badge ${chk.checked ? 'b-ok' : 'b-warn'} pdv-state`;
+        }
+        const draft = ensurePdvDraft();
+        const cid = String(state.pdvSelectedCatId || '');
+        if (cid) {
+          draft.by_category = draft.by_category || {};
+          draft.by_category[cid] = normalizePdvFlags({ ...(draft.by_category[cid] || {}), [k]: chk.checked }, draft);
+          const cntEl = root.querySelector(`.pdv-pill-cnt[data-cid="${cid}"]`);
+          if (cntEl) {
+            const shown = PDV_FIELDS.filter(([fk]) => Boolean(draft.by_category[cid][fk])).length;
+            cntEl.textContent = `(${shown}/${PDV_FIELDS.length})`;
+          }
+        } else {
+          draft[k] = chk.checked;
         }
       };
     });
     const savePdv = document.getElementById('save-pdv-btn');
     if (savePdv) {
       savePdv.onclick = async () => {
-        const nextPdv = {};
-        root.querySelectorAll('.pdv-chk').forEach(chk => { nextPdv[chk.dataset.k] = chk.checked; });
+        const draft = ensurePdvDraft();
+        const cid = String(state.pdvSelectedCatId || '');
+        if (cid) {
+          draft.by_category = draft.by_category || {};
+          const curCatCfg = { ...(draft.by_category[cid] || {}) };
+          root.querySelectorAll('.pdv-chk').forEach(chk => { curCatCfg[chk.dataset.k] = chk.checked; });
+          draft.by_category[cid] = normalizePdvFlags(curCatCfg, draft);
+        } else {
+          root.querySelectorAll('.pdv-chk').forEach(chk => { draft[chk.dataset.k] = chk.checked; });
+        }
         try {
-          const res = await api('/api/admin/content', { method: 'PUT', body: { product_detail_visibility: nextPdv } });
+          const res = await api('/api/admin/content', { method: 'PUT', body: { product_detail_visibility: draft } });
           state.content = res.content;
-          toast('Product detail visibility settings saved');
+          state.pdvDraft = null;
+          toast('Category specification visibility settings saved');
           render();
         } catch (err) { toast(err.message, true); }
       };
@@ -1446,6 +1546,11 @@
   function openCategoryModal(cat) {
     const c = cat || { name: '', description: '', banner_image: 'images/i5.jpg', display_order: state.categories.length + 1, is_active: true };
     let bannerImg = c.banner_image || 'images/i5.jpg';
+    const rootPdv = state.content?.product_detail_visibility || {};
+    const basePdv = normalizePdvFlags(rootPdv, DEFAULT_PDV_FLAGS);
+    const catPdv = (cat && cat.id != null && rootPdv.by_category && rootPdv.by_category[String(cat.id)])
+      ? normalizePdvFlags(rootPdv.by_category[String(cat.id)], basePdv)
+      : basePdv;
 
     openModal(cat ? `Edit Category: ${c.name}` : 'Add New Category', `
       <form id="cat-form" class="form-grid">
@@ -1474,6 +1579,17 @@
             <label><input type="checkbox" name="is_active" ${c.is_active !== false ? 'checked' : ''}> Active on Website</label>
           </div>
         </div>
+        <div class="field full">
+          <label>Product Specification Visibility on Frontend (Show / Hide)</label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;padding:10px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px">
+            ${PDV_FIELDS.map(([k, lbl]) => `
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:#fff;border:1px solid #eadbc8;border-radius:6px;cursor:pointer;font-size:13px">
+                <span style="color:var(--plum);font-weight:500">${lbl}</span>
+                <input type="checkbox" class="cat-pdv-chk" data-k="${k}" ${catPdv[k] ? 'checked' : ''} style="width:auto">
+              </label>
+            `).join('')}
+          </div>
+        </div>
         <div class="full" style="display:flex;gap:10px;justify-content:flex-end">
           <button type="button" class="btn btn-outline" id="cf-cancel">Cancel</button>
           <button type="submit" class="btn btn-plum">${cat ? 'Save Category' : 'Create Category'}</button>
@@ -1498,15 +1614,24 @@
         e.preventDefault();
         const f = e.target;
         try {
+          const specVisibility = {};
+          body.querySelectorAll('.cat-pdv-chk').forEach(chk => { specVisibility[chk.dataset.k] = chk.checked; });
           const payload = {
             name: f.name.value.trim(),
             description: f.description.value.trim(),
             display_order: Number(f.display_order.value || 0),
             banner_image: bannerImg,
-            is_active: f.is_active.checked
+            is_active: f.is_active.checked,
+            spec_visibility: specVisibility
           };
-          if (cat) await api(`/api/admin/categories/${cat.id}`, { method: 'PUT', body: payload });
-          else await api('/api/admin/categories', { method: 'POST', body: payload });
+          const res = cat
+            ? await api(`/api/admin/categories/${cat.id}`, { method: 'PUT', body: payload })
+            : await api('/api/admin/categories', { method: 'POST', body: payload });
+          if (res && res.product_detail_visibility) {
+            state.content = state.content || {};
+            state.content.product_detail_visibility = res.product_detail_visibility;
+            state.pdvDraft = null;
+          }
           toast('Category saved');
           closeModal();
           await loadTabData('categories');

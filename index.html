@@ -4906,7 +4906,8 @@
       width: 230px;
       height: 230px;
       border: 1px solid #c8963e44;
-      transform: rotate(45deg)
+      transform: rotate(45deg);
+      pointer-events: none
     }
 
     .cti:after {
@@ -4917,7 +4918,8 @@
       width: 150px;
       height: 150px;
       border: 1px solid #c8963e33;
-      transform: rotate(45deg)
+      transform: rotate(45deg);
+      pointer-events: none
     }
 
     .cti h3,
@@ -5250,10 +5252,71 @@
     .toast {
       display: flex;
       align-items: center;
-      gap: 18px;
-      padding: 10px 12px 10px 24px;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 10px 12px 10px 20px;
       width: max-content;
-      max-width: calc(100vw - 32px)
+      max-width: calc(100vw - 32px);
+      border-radius: 8px;
+      box-shadow: 0 12px 32px #24001455
+    }
+
+    .toast-acts {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap
+    }
+
+    .toast-copy,
+    .toast-dial {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 5px;
+      font: 500 12.5px/1.2 Jost, sans-serif;
+      letter-spacing: .04em;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color .2s, color .2s, border-color .2s
+    }
+
+    .toast-copy {
+      background: var(--gold);
+      color: var(--plum);
+      border: 1px solid var(--gold)
+    }
+
+    .toast-copy:hover {
+      background: var(--gold2)
+    }
+
+    .toast-dial {
+      background: transparent;
+      color: var(--gold2);
+      border: 1px solid #c8963e88
+    }
+
+    .toast-dial:hover {
+      border-color: var(--gold2);
+      color: #fff
+    }
+
+    a[href^="tel:"] {
+      cursor: pointer
+    }
+
+    .ci a[href^="tel:"]:hover,
+    footer a[href^="tel:"]:hover {
+      color: var(--gold2);
+      text-decoration: underline;
+      text-underline-offset: 4px
+    }
+
+    a.hph[href^="tel:"]:hover em {
+      text-decoration: underline;
+      text-underline-offset: 3px
     }
 
     .toast .xbtn {
@@ -7806,6 +7869,46 @@
     const XI = '<svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 5l14 14M19 5L5 19"/></svg>';
     const closePop = () => { clearTimeout(toast.t); $('#toast').innerHTML = '' };
     const toast = m => { const t = $('#toast'); t.innerHTML = `<div class=toast role=status><span>${m}</span><button class=xbtn type=button aria-label="Close" onclick="closePop()">${XI}</button></div>`; clearTimeout(toast.t); toast.t = setTimeout(() => { if (t.firstChild && t.firstChild.className == 'toast') t.innerHTML = '' }, 4000) };
+    function copyTelNumber(num, btnEl) {
+      const clean = String(num || '').trim();
+      if (!clean) return;
+      const done = () => {
+        if (btnEl) {
+          btnEl.textContent = 'Copied!';
+          setTimeout(() => { if (btnEl.isConnected) btnEl.textContent = 'Copy Number'; }, 2200);
+        }
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(clean).then(done).catch(() => fallbackCopyTel(clean, done));
+      } else {
+        fallbackCopyTel(clean, done);
+      }
+    }
+    function fallbackCopyTel(text, done) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (done) done();
+      } catch (_) {}
+    }
+    function showTelToast(displayNum, dialNum) {
+      const t = $('#toast');
+      if (!t) return;
+      const shown = String(displayNum || dialNum || '').trim();
+      const dial = String(dialNum || shown).trim();
+      t.innerHTML = `<div class="toast toast-tel" role=status><span>Calling <b>${esc(shown)}</b> &mdash; No calling app?</span><span class=toast-acts><button type=button class=toast-copy id=sdj-copy-tel>Copy Number</button><a class=toast-dial href="tel:${esc(dial)}">Open Calling App</a></span><button class=xbtn type=button aria-label="Close" onclick="closePop()">${XI}</button></div>`;
+      const btn = document.getElementById('sdj-copy-tel');
+      if (btn) btn.onclick = () => copyTelNumber(shown || dial, btn);
+      clearTimeout(toast.t);
+      toast.t = setTimeout(() => { if (t.firstChild && t.firstChild.classList && t.firstChild.classList.contains('toast-tel')) t.innerHTML = ''; }, 8000);
+    }
     let cart = JSON.parse(localStorage.getItem('sdj_c') || '[]'), wish = JSON.parse(localStorage.getItem('sdj_w') || '[]'); const sv = () => { localStorage.setItem('sdj_c', JSON.stringify(cart)); localStorage.setItem('sdj_w', JSON.stringify(wish)) };
     const inr = n => '₹' + Number(n).toLocaleString('en-IN'), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     function rateForPurity(pu) {
@@ -8117,7 +8220,7 @@ ${dd('#/shop/', 'Gift Store', giftM, 'gift')}
       const logoCm = cmsImg('header_logo', HEADER_CFG.logo || HEADER_CFG.logo_url || APPEARANCE_CFG.logo_url || 'images/logo.png', 'Shree Devi Jewellers');
       const srch = HEADER_CFG.show_search !== false ? `<div class=sbox><form class=search role=search onsubmit="event.preventDefault();$('#sg').classList.remove('on');location.hash='#/shop/q:'+encodeURIComponent(this.q.value)"><input name=q id=sq autocomplete=off aria-label="Search jewellery" placeholder="Search chains, pendants, mugappu…" oninput="sug()" onfocus="sug()" onkeydown="sgKey(event)"><button aria-label="Search">${svg.s}</button></form><div class=sg id=sg role=listbox></div></div>` : '<div style="flex:1"></div>';
       const hdrPhones = getHeaderPhones();
-      const phLink = (HEADER_CFG.show_phone !== false && hdrPhones.length) ? `<div class=hph-wrap>${hdrPhones.map(p => `<a class=hph href="tel:${esc(p.dial)}" aria-label="Call ${esc(p.display)}" title="${esc(p.label && p.label !== p.display ? p.label + ': ' + p.display : p.display)}"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><em>${esc(p.display)}</em></a>`).join('')}</div>` : '';
+      const phLink = (HEADER_CFG.show_phone !== false && hdrPhones.length) ? `<div class=hph-wrap>${hdrPhones.map(p => `<a class=hph href="tel:${esc(p.dial)}" data-tel-display="${esc(p.display)}" aria-label="Call ${esc(p.display)}" title="Click to call ${esc(p.label && p.label !== p.display ? p.label + ' (' + p.display + ')' : p.display)}"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><em>${esc(p.display)}</em></a>`).join('')}</div>` : '';
       const wiLink = HEADER_CFG.show_wishlist !== false ? `<a href="#/shop/w:"><i class=ib2>${svg.h}<b class=bdg id=wcnt${wish.length ? '' : ' hidden'}>${wish.length}</b></i><span>Wishlist</span></a>` : '';
       const acLink = HEADER_CFG.show_account !== false ? `<a href="#/${cu ? 'account' : 'login'}">${svg.u}<span>${cu ? esc(cu.name.split(' ')[0]) : 'Login'}</span></a>` : '';
       const bgLink = HEADER_CFG.show_bag !== false ? `<a onclick="openCart()"><i class=ib2>${svg.b}<b class=bdg id=bcnt${cart.length ? '' : ' hidden'}>${cart.length}</b></i><span>Bag</span></a>` : '';
@@ -8145,7 +8248,7 @@ ${navHTML()}</header>`
       const extraList = FOOTER_CFG.custom_sections || FOOTER_CFG.extra_sections || [];
       const extraSecs = extraList.map(sec => `<div><h4>${esc(sec.title || 'Links')}</h4>${(sec.links || []).map(l => `<a href="${esc(l.url || '#/')}"${l.open_in_new_tab ? ' target=_blank rel=noopener' : ''}>${esc(l.label || 'Link')}</a>`).join('')}</div>`).join('');
       const fPhs = getHeaderPhones().length ? getHeaderPhones() : getActivePhones();
-      const contactCol = FOOTER_CFG.show_contact !== false ? `<div><h4>Visit Us</h4><p class=addr>${esc(AD)}</p>${fPhs.map(p => `<a href="tel:${esc(p.dial)}">${esc(p.display)}</a>`).join('')}<a href="mailto:${esc(EM)}">${esc(EM)}</a></div>` : '';
+      const contactCol = FOOTER_CFG.show_contact !== false ? `<div><h4>Visit Us</h4><p class=addr>${esc(AD)}</p>${fPhs.map(p => `<a href="tel:${esc(p.dial)}" data-tel-display="${esc(p.display)}" title="Click to call ${esc(p.display)}">${esc(p.display)}</a>`).join('')}<a href="mailto:${esc(EM)}">${esc(EM)}</a></div>` : '';
       return `<footer data-cms-sec=footer_main${fStyle}><div class=wrap><div><img data-cms-img=footer_logo src="${esc(fLogo)}" alt="${esc(fLogoCm.alt)}"><p>${cmsTxt('footer_tagline', esc(FOOTER_CFG.tagline))}</p>${socLinks.length ? `<div class=fsoc>${socLinks.map(x => `<a class=fsoc-a href="${esc(x.url)}" target=_blank rel=noopener aria-label="${esc(x.name)}" title="${esc(x.name)}">${x.icon}</a>`).join('')}</div>` : ''}</div><div><h4>Shop</h4>${S.cats.map(c => `<a href="#/shop/${encodeURIComponent(c.n)}">${esc(c.n)}</a>`).join('')}</div><div><h4>Company</h4><a href="#/about">About Us</a><a href="#/contact">Contact</a><a href="#/shop/">All Products</a>${(S.pages || []).slice(0, 4).map(pg => `<a href="#/page/${encodeURIComponent(pg.slug)}">${esc(pg.title)}</a>`).join('')}</div>${contactCol}${extraSecs}</div><div class=cp>${cmsTxt('footer_copyright', esc(FOOTER_CFG.copyright))}</div></footer>`
     }
     const card = (p, inn) => { const out = (p.stock_qty !== undefined && p.stock_qty <= 0); const fb = prodFallback(p); const img0Ov = cmsImg('product_feat_' + (p.db_id || p.id), (p.imgs && p.imgs[0]) || fb, p.name); const img0 = img0Ov.src || fb; const img1 = (p.imgs && p.imgs[1]) || ''; return `<div class="pc rev${inn ? ' in' : ''}"><a href="#/p/${p.id}"><div class=ph>${out ? '<span class=tag>Out of Stock</span>' : (p.feat ? '<span class=tag>Bestseller</span>' : '')}<img data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(img0)}" alt="${esc(img0Ov.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>${img1 ? `<img src="${esc(img1)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>` : ''}</div></a><button class="heart${wish.includes(p.id) ? ' on' : ''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp > +p.price && +p.price > 0 ? ` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>` : ''}</div><div class=cb><button class=btn type=button ${out ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''} onclick="ac('${p.id}')">${out ? 'Out of Stock' : 'Add to Cart'}</button><button class="btn d" type=button ${out ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>` };
@@ -8162,7 +8265,7 @@ ${navHTML()}</header>`
     function bn(id) { const p = S.products.find(x => x.id == id); if (p && p.stock_qty !== undefined && p.stock_qty <= 0) return toast('Sorry, this piece is currently out of stock'); const curQty = cart.filter(x => x == id).length; if (!p || p.stock_qty === undefined || curQty < p.stock_qty) { cart.push(id); sv(); paintBadges() } openCart() }
     function cartDelta(id, delta) { if (delta > 0) { ac(id); openCart(); return } const idx = cart.lastIndexOf(id); if (idx >= 0) { cart.splice(idx, 1); sv(); paintBadges(); openCart() } }
     function openCart() { const rows = cartSummary(); const t = rows.reduce((a, r) => a + r.unit * r.qty, 0); const msg = encodeURIComponent('Hello Shree Devi Jewellers, I would like to enquire about: ' + rows.map(r => `${r.p.name} (x${r.qty})`).join(', ')); clearTimeout(toast.t); $('#toast').innerHTML = `<div class=drw-bg onclick="closePop()"><div class=drw role=dialog aria-modal=true aria-label="Your Bag" onclick="event.stopPropagation()"><button class=xbtn type=button aria-label="Close" onclick="closePop()">${XI}</button><h2>Your Bag</h2>${rows.length ? rows.map(r => `<div class=drw-row style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div>${esc(r.p.name)}</div><div style="display:flex;align-items:center;gap:8px;margin-top:4px"><button type=button class="btn sm" style="min-height:26px;padding:0 10px" onclick="cartDelta('${esc(r.p.id)}',-1)">−</button><span>${r.qty}</span><button type=button class="btn sm" style="min-height:26px;padding:0 10px" onclick="cartDelta('${esc(r.p.id)}',1)">+</button></div></div><b>${r.unit ? inr(r.unit * r.qty) : 'Enquire'}</b></div>`).join('') + `<p class=drw-tot><b>Estimated Total ${inr(t)}</b></p><div class=drw-act style="flex-wrap:wrap"><button type=button class="btn d" onclick="closePop();location.hash='#/checkout'">Proceed to Checkout</button><a class="btn" target=_blank href="https://wa.me/${WA_NUM}?text=${msg}">WhatsApp Enquiry</a><button class="btn sm" onclick="cart=[];sv();paintBadges();route();closePop()">Clear</button></div>` : '<p>Your bag is empty.</p>'}</div></div>` }
-    const ctaHTML = () => { const ctaPh = getHeaderPhones()[0] || getActivePhones()[0]; const bVisit = getBtnCfg('cta_visit_store', '#/contact'); const bWa = getBtnCfg('cta_whatsapp', 'https://wa.me/' + WA_NUM); return `<section class=cta data-cms-sec=home_cta><i class=tp></i><div class=wrap><div class="cta-box rev"><i class=cta-orn></i><p class=quote>${cmsTxt('home_cta_quote', 'Discover the joy of owning jewellery that tells your story at <span class=nw>Shree Devi Jewellers</span> – <em>Where every piece is a masterpiece.</em>')}</p><div class=bt>${bVisit.enabled ? `<a class=btn ${bVisit.attrs}><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg>Visit Our Store</a>` : ''}${bWa.enabled ? `<a class="btn o" ${bWa.attrs}><svg class=fl viewBox="0 0 24 24" aria-hidden=true><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.3-.15-1.263-.465-2.403-1.485-.888-.795-1.484-1.77-1.66-2.07-.174-.3-.019-.465.13-.615.136-.135.301-.345.451-.523.146-.181.194-.301.297-.496.1-.21.049-.375-.025-.524-.075-.15-.672-1.62-.922-2.206-.24-.584-.487-.51-.672-.51-.172-.015-.371-.015-.571-.015-.2 0-.523.074-.797.359-.273.3-1.045 1.02-1.045 2.475s1.07 2.865 1.219 3.075c.149.18 2.095 3.195 5.076 4.483.709.3 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>Chat on WhatsApp</a>` : ''}${ctaPh ? `<a class="btn o" href="tel:${esc(ctaPh.dial)}"><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>Call ${esc(ctaPh.display)}</a>` : ''}</div></div></div></section>` };
+    const ctaHTML = () => { const ctaPh = getHeaderPhones()[0] || getActivePhones()[0]; const bVisit = getBtnCfg('cta_visit_store', '#/contact'); const bWa = getBtnCfg('cta_whatsapp', 'https://wa.me/' + WA_NUM); return `<section class=cta data-cms-sec=home_cta><i class=tp></i><div class=wrap><div class="cta-box rev"><i class=cta-orn></i><p class=quote>${cmsTxt('home_cta_quote', 'Discover the joy of owning jewellery that tells your story at <span class=nw>Shree Devi Jewellers</span> – <em>Where every piece is a masterpiece.</em>')}</p><div class=bt>${bVisit.enabled ? `<a class=btn ${bVisit.attrs}><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12z"/><circle cx=12 cy=9 r=2.5 /></svg>Visit Our Store</a>` : ''}${bWa.enabled ? `<a class="btn o" ${bWa.attrs}><svg class=fl viewBox="0 0 24 24" aria-hidden=true><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.3-.15-1.263-.465-2.403-1.485-.888-.795-1.484-1.77-1.66-2.07-.174-.3-.019-.465.13-.615.136-.135.301-.345.451-.523.146-.181.194-.301.297-.496.1-.21.049-.375-.025-.524-.075-.15-.672-1.62-.922-2.206-.24-.584-.487-.51-.672-.51-.172-.015-.371-.015-.571-.015-.2 0-.523.074-.797.359-.273.3-1.045 1.02-1.045 2.475s1.07 2.865 1.219 3.075c.149.18 2.095 3.195 5.076 4.483.709.3 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>Chat on WhatsApp</a>` : ''}${ctaPh ? `<a class="btn o" href="tel:${esc(ctaPh.dial)}" data-tel-display="${esc(ctaPh.display)}" title="Click to call ${esc(ctaPh.display)}"><svg class=st viewBox="0 0 24 24" aria-hidden=true><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>Call ${esc(ctaPh.display)}</a>` : ''}</div></div></div></section>` };
     /* keep single-line text on one line: shrink the font only as far as needed */
     function fit() { const r = document.createRange(), tw = el => { r.selectNodeContents(el); return r.getBoundingClientRect().width }; document.querySelectorAll('[data-fit]').forEach(el => { el.style.fontSize = ''; const min = +el.dataset.fit || 10; let z = parseFloat(getComputedStyle(el).fontSize); while (tw(el) > el.clientWidth - 1 && z > min) { z -= .5; el.style.fontSize = z + 'px' } }) }
     addEventListener('resize', () => { clearTimeout(fit.t); fit.t = setTimeout(fit, 150) });
@@ -8253,7 +8356,27 @@ ${navHTML()}</header>`
       const pWaCfg = getBtnCfg('product_whatsapp', pWaDef, 'Product Page', 'Enquire on WhatsApp');
       const wa = pWaCfg.enabled ? `<a class="btn d" ${pWaCfg.attrs}>Enquire on WhatsApp</a>` : '';
       const wg = p.wt && !bl ? p.wt + ' g' : '', ds = p.desc || (bl ? 'Product description' : '');
-      const pdv = Object.assign({ category: true, purity: true, sku: true, weight: true, style: false, stock: false }, S.product_detail_visibility || PDV || {});
+      const pdvRoot = S.product_detail_visibility || PDV || {};
+      const fallbackPdv = {
+        category: pdvRoot.category !== undefined ? Boolean(pdvRoot.category) : true,
+        purity: pdvRoot.purity !== undefined ? Boolean(pdvRoot.purity) : true,
+        sku: pdvRoot.sku !== undefined ? Boolean(pdvRoot.sku) : true,
+        weight: pdvRoot.weight !== undefined ? Boolean(pdvRoot.weight) : (pdvRoot.gram !== undefined ? Boolean(pdvRoot.gram) : true),
+        style: pdvRoot.style !== undefined ? Boolean(pdvRoot.style) : false,
+        stock: pdvRoot.stock !== undefined ? Boolean(pdvRoot.stock) : false
+      };
+      const byCatPdv = (pdvRoot.by_category && typeof pdvRoot.by_category === 'object') ? pdvRoot.by_category : {};
+      const matchedCat = (Array.isArray(S.cats) ? S.cats : []).find(c => String(c.n || '').toLowerCase() === String(p.cat || '').toLowerCase());
+      const catPdvId = p.category_id != null ? String(p.category_id) : (matchedCat && matchedCat.id != null ? String(matchedCat.id) : '');
+      const catPdvRaw = (catPdvId && byCatPdv[catPdvId] && typeof byCatPdv[catPdvId] === 'object') ? byCatPdv[catPdvId] : {};
+      const pdv = {
+        category: catPdvRaw.category !== undefined ? Boolean(catPdvRaw.category) : fallbackPdv.category,
+        purity: catPdvRaw.purity !== undefined ? Boolean(catPdvRaw.purity) : fallbackPdv.purity,
+        sku: catPdvRaw.sku !== undefined ? Boolean(catPdvRaw.sku) : fallbackPdv.sku,
+        weight: catPdvRaw.weight !== undefined ? Boolean(catPdvRaw.weight) : (catPdvRaw.gram !== undefined ? Boolean(catPdvRaw.gram) : fallbackPdv.weight),
+        style: catPdvRaw.style !== undefined ? Boolean(catPdvRaw.style) : fallbackPdv.style,
+        stock: catPdvRaw.stock !== undefined ? Boolean(catPdvRaw.stock) : fallbackPdv.stock
+      };
       const visRow = (on, a, b) => (on && b !== '' && b !== undefined && b !== null) ? row(a, b) : '';
       const styleVal = p.style || (m && m.style) || p.coll || (k == 'mug' ? 'Mugappu Chain' : 'Classic');
       const stockVal = p.stock_qty !== undefined ? (out ? (p.availability || 'Out of Stock') : ((p.availability || 'In Stock') + ' (' + Number(p.stock_qty) + ' available)')) : (p.availability || 'In Stock');
@@ -8350,7 +8473,7 @@ ${pinfo(p)}</div></div></section>
     let selShowroomIdx = 0;
     function contact() {
       const activePhs = getActivePhones();
-      const phLinks = activePhs.length ? activePhs.map(x => { const showLbl = x.label && x.label !== x.display; return `<a href="tel:${esc(x.dial)}" style="display:block">${esc(x.display)}${showLbl ? ` <small style="color:var(--mut)">(${esc(x.label)})</small>` : ''}</a>`; }).join('') : `<span style="color:var(--mut)">Not listed</span>`;
+      const phLinks = activePhs.length ? activePhs.map(x => { const showLbl = x.label && x.label !== x.display; return `<a href="tel:${esc(x.dial)}" data-tel-display="${esc(x.display)}" title="Click to call ${esc(x.display)}" style="display:block">${esc(x.display)}${showLbl ? ` <small style="color:var(--mut)">(${esc(x.label)})</small>` : ''}</a>`; }).join('') : `<span style="color:var(--mut)">Not listed</span>`;
       const emLinks = EM_LIST.length ? EM_LIST.map(x => `<a href="mailto:${esc(x.email)}" style="display:block">${esc(x.email)}${x.label ? ` <small style="color:var(--mut)">(${esc(x.label)})</small>` : ''}</a>`).join('') : `<a href="mailto:${EM}">${EM}</a>`;
       const waLinks = WA_LIST.length ? `<div class=ci><i><svg viewBox="0 0 24 24" aria-hidden=true><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></i><div><small>WhatsApp</small>${WA_LIST.map(w => `<a target=_blank rel=noopener style="display:block" href="https://wa.me/${esc(String(w.number || '').replace(/\D/g, ''))}?text=${encodeURIComponent(w.default_message || 'Hello Shree Devi Jewellers')}">${esc(w.label || 'Chat on WhatsApp')}: ${esc(w.number)}</a>`).join('')}</div></div>` : '';
       const defEmbed = 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3916.285611673296!2d76.96559097424228!3d11.017184554708367!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3ba858545bbe5f1b%3A0x96c51a4af424cc9!2s1076%2C%20Cross%20Cut%20Rd%2C%20Gandhipuram%2C%20Coimbatore%2C%20Tamil%20Nadu%20641012!5e0!3m2!1sen!2sin!4v1795063845720!5m2!1sen!2sin';
@@ -8797,6 +8920,17 @@ ${pinfo(p)}</div></div></section>
     addEventListener('hashchange', () => route()); route(); syncStorefront(true); hydrateCustomer().then(() => route(true));
     $('#btt').onclick = () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); const waEl = $('#wa'); if (waEl) waEl.href = 'https://wa.me/' + WA_NUM + '?text=' + encodeURIComponent('Hello Shree Devi Jewellers, I would like to know more about your jewellery.');
     liveRates(); setInterval(liveRates, 300000); setInterval(() => syncStorefront(true), 60000); startGr(); document.addEventListener('visibilitychange', () => { if (!document.hidden) { liveRates(); syncStorefront(true) } });
+
+    /* Desktop click-to-call helper with copy-number fallback (never blocks native tel: or mobile dialler) */
+    document.addEventListener('click', function (e) {
+      const telLink = e.target && e.target.closest ? e.target.closest('a[href^="tel:"]') : null;
+      if (!telLink || telLink.classList.contains('toast-dial')) return;
+      const isMobile = innerWidth <= 760 || (matchMedia('(pointer: coarse)').matches && innerWidth <= 900);
+      if (isMobile) return;
+      const dialNum = (telLink.getAttribute('href') || '').slice(4).trim();
+      const dispNum = telLink.getAttribute('data-tel-display') || dialNum;
+      showTelToast(dispNum, dialNum);
+    });
 
     /* Disable touch-hold magnifier on mobile only */
     window.addEventListener('touchstart', function (e) {

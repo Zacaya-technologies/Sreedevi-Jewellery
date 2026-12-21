@@ -33,15 +33,44 @@ function normalizeSocialLinks(raw = {}) {
   };
 }
 
-function normalizeProductDetailVisibility(raw = {}) {
+function normalizeSinglePdv(raw = {}, fallback = DEFAULT_PRODUCT_DETAIL_VISIBILITY) {
   const r = (raw && typeof raw === 'object') ? raw : {};
+  const fb = (fallback && typeof fallback === 'object') ? fallback : DEFAULT_PRODUCT_DETAIL_VISIBILITY;
+  const weightVal = r.weight !== undefined
+    ? Boolean(r.weight)
+    : (r.gram !== undefined
+      ? Boolean(r.gram)
+      : Boolean(fb.weight !== undefined ? fb.weight : DEFAULT_PRODUCT_DETAIL_VISIBILITY.weight));
   return {
-    category: r.category !== undefined ? Boolean(r.category) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.category,
-    purity: r.purity !== undefined ? Boolean(r.purity) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.purity,
-    sku: r.sku !== undefined ? Boolean(r.sku) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.sku,
-    weight: r.weight !== undefined ? Boolean(r.weight) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.weight,
-    style: r.style !== undefined ? Boolean(r.style) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.style,
-    stock: r.stock !== undefined ? Boolean(r.stock) : DEFAULT_PRODUCT_DETAIL_VISIBILITY.stock
+    category: r.category !== undefined ? Boolean(r.category) : Boolean(fb.category ?? DEFAULT_PRODUCT_DETAIL_VISIBILITY.category),
+    purity: r.purity !== undefined ? Boolean(r.purity) : Boolean(fb.purity ?? DEFAULT_PRODUCT_DETAIL_VISIBILITY.purity),
+    sku: r.sku !== undefined ? Boolean(r.sku) : Boolean(fb.sku ?? DEFAULT_PRODUCT_DETAIL_VISIBILITY.sku),
+    weight: weightVal,
+    style: r.style !== undefined ? Boolean(r.style) : Boolean(fb.style ?? DEFAULT_PRODUCT_DETAIL_VISIBILITY.style),
+    stock: r.stock !== undefined ? Boolean(r.stock) : Boolean(fb.stock ?? DEFAULT_PRODUCT_DETAIL_VISIBILITY.stock)
+  };
+}
+
+function normalizeProductDetailVisibility(raw = {}, categories = []) {
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  const base = normalizeSinglePdv(r, DEFAULT_PRODUCT_DETAIL_VISIBILITY);
+  const rawByCat = (r.by_category && typeof r.by_category === 'object') ? r.by_category : {};
+  const byCategory = {};
+  for (const [cid, val] of Object.entries(rawByCat)) {
+    const key = String(cid || '').trim();
+    if (!key) continue;
+    byCategory[key] = normalizeSinglePdv(val, base);
+  }
+  if (Array.isArray(categories)) {
+    for (const c of categories) {
+      if (!c || c.id === undefined || c.id === null) continue;
+      const key = String(c.id);
+      byCategory[key] = normalizeSinglePdv(rawByCat[key] || byCategory[key] || {}, base);
+    }
+  }
+  return {
+    ...base,
+    by_category: byCategory
   };
 }
 
@@ -545,7 +574,7 @@ async function getStorefrontPayload(options = {}) {
     social: normalizeSocialLinks(content.social_links),
     footer: content.footer_content || {},
     header_config: normalizeHeaderConfig(content.header_config),
-    product_detail_visibility: normalizeProductDetailVisibility(content.product_detail_visibility),
+    product_detail_visibility: normalizeProductDetailVisibility(content.product_detail_visibility, categories),
     marquee: {
       enabled: normalizeHeaderConfig(content.header_config).marquee_enabled,
       text: normalizeHeaderConfig(content.header_config).marquee_text

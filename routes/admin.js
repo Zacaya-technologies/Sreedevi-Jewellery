@@ -32,6 +32,7 @@ const {
 const {
   getAllWebsiteContent,
   setWebsiteContent,
+  normalizeProductDetailVisibility,
   sanitizeCustomCss,
   defaultProductPlaceholder,
   getProducts,
@@ -910,8 +911,20 @@ router.post('/categories', requireRole('super_admin', 'manager', 'editor'), asyn
       b.display_order !== undefined ? parseInt(b.display_order, 10) || 0 : maxOrder + 1,
       b.is_active === false ? 0 : 1
     );
-    const created = (await getCategories()).find(c => c.id === Number(info.lastInsertRowid));
-    res.status(201).json({ category: created });
+    const createdId = Number(info.lastInsertRowid);
+    const allCats = await getCategories();
+    const created = allCats.find(c => c.id === createdId);
+    const prevPdv = normalizeProductDetailVisibility((await getAllWebsiteContent()).product_detail_visibility || {}, allCats);
+    const sv = (b.spec_visibility && typeof b.spec_visibility === 'object') ? b.spec_visibility : null;
+    const mergedPdv = normalizeProductDetailVisibility({
+      ...prevPdv,
+      by_category: {
+        ...(prevPdv.by_category || {}),
+        [String(createdId)]: sv ? sv : (prevPdv.by_category?.[String(createdId)] || {})
+      }
+    }, allCats);
+    await setWebsiteContent('product_detail_visibility', mergedPdv);
+    res.status(201).json({ category: created, product_detail_visibility: mergedPdv });
   } catch (err) {
     if (isDupErr(err)) {
       return res.status(409).json({ error: 'A category with this name already exists.' });
@@ -942,7 +955,23 @@ router.put('/categories/:id', requireRole('super_admin', 'manager', 'editor'), a
       b.is_active !== undefined ? (b.is_active ? 1 : 0) : existing.is_active,
       id
     );
-    res.json({ category: (await getCategories()).find(c => c.id === id) });
+    const allCats = await getCategories();
+    let updatedPdv = null;
+    if (b.spec_visibility && typeof b.spec_visibility === 'object') {
+      const prevPdv = normalizeProductDetailVisibility((await getAllWebsiteContent()).product_detail_visibility || {}, allCats);
+      updatedPdv = normalizeProductDetailVisibility({
+        ...prevPdv,
+        by_category: {
+          ...(prevPdv.by_category || {}),
+          [String(id)]: { ...(prevPdv.by_category?.[String(id)] || {}), ...b.spec_visibility }
+        }
+      }, allCats);
+      await setWebsiteContent('product_detail_visibility', updatedPdv);
+    }
+    res.json({
+      category: allCats.find(c => c.id === id),
+      ...(updatedPdv ? { product_detail_visibility: updatedPdv } : {})
+    });
   } catch (err) {
     if (isDupErr(err)) {
       return res.status(409).json({ error: 'Category name already exists.' });
@@ -968,6 +997,14 @@ router.delete('/categories/:id', requireRole('super_admin', 'manager'), asyncHan
     return res.status(409).json({ error: `Cannot delete category with ${count} assigned product(s). Move or delete those products first, or disable the category instead.` });
   }
   await db.run('DELETE FROM categories WHERE id = ?', id);
+  const allCats = await getCategories();
+  const prevPdv = normalizeProductDetailVisibility((await getAllWebsiteContent()).product_detail_visibility || {}, allCats);
+  const validIds = new Set(allCats.map(c => String(c.id)));
+  const cleanedByCat = {};
+  for (const [cid, val] of Object.entries(prevPdv.by_category || {})) {
+    if (validIds.has(String(cid))) cleanedByCat[cid] = val;
+  }
+  await setWebsiteContent('product_detail_visibility', normalizeProductDetailVisibility({ ...prevPdv, by_category: cleanedByCat }, allCats));
   res.json({ ok: true });
 }));
 
@@ -1523,7 +1560,9 @@ router.get('/customers/:id', asyncHandler(async (req, res) => {
 
 // ---- Website Content Management ----
 router.get('/content', asyncHandler(async (req, res) => {
-  res.json({ content: await getAllWebsiteContent() });
+  const [content, allCats] = await Promise.all([getAllWebsiteContent(), getCategories()]);
+  content.product_detail_visibility = normalizeProductDetailVisibility(content.product_detail_visibility || {}, allCats);
+  res.json({ content });
 }));
 
 router.put('/content', requireRole('super_admin', 'manager', 'editor'), asyncHandler(async (req, res) => {
@@ -1563,15 +1602,21 @@ router.put('/content', requireRole('super_admin', 'manager', 'editor'), asyncHan
           }
           await setWebsiteContent(k, merged);
         } else if (k === 'product_detail_visibility' && v && typeof v === 'object') {
-          const prev = (await getAllWebsiteContent()).product_detail_visibility || {};
-          await setWebsiteContent(k, {
-            category: v.category !== undefined ? Boolean(v.category) : Boolean(prev.category),
-            purity: v.purity !== undefined ? Boolean(v.purity) : Boolean(prev.purity),
-            sku: v.sku !== undefined ? Boolean(v.sku) : Boolean(prev.sku),
-            weight: v.weight !== undefined ? Boolean(v.weight) : Boolean(prev.weight),
-            style: v.style !== undefined ? Boolean(v.style) : Boolean(prev.style),
-            stock: v.stock !== undefined ? Boolean(v.stock) : Boolean(prev.stock)
-          });
+          const allCats = await getCategories();
+          const prev = normalizeProductDetailVisibility((await getAllWebsiteContent()).product_detail_visibility || {}, allCats);
+          const mergedByCat = { ...(prev.by_category || {}) };
+          if (v.by_category && typeof v.by_category === 'object') {
+            for (const [cid, cv] of Object.entries(v.by_category)) {
+              const key = String(cid || '').trim();
+              if (!key || !cv || typeof cv !== 'object') continue;
+              mergedByCat[key] = { ...(mergedByCat[key] || {}), ...cv };
+            }
+          }
+          await setWebsiteContent(k, normalizeProductDetailVisibility({
+            ...prev,
+            ...v,
+            by_category: mergedByCat
+          }, allCats));
         } else if (k === 'header_config' && v && typeof v === 'object') {
           const prev = (await getAllWebsiteContent()).header_config || {};
           await setWebsiteContent(k, { ...prev, ...v });
