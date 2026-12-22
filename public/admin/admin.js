@@ -30,6 +30,8 @@
     mediaType: 'all',
     pdvSelectedCatId: '',
     pdvDraft: null,
+    menuPromoSelKey: 'mega_all',
+    menuPromosDraft: null,
     cms: null,
     pluginsData: null,
     enquiries: [],
@@ -400,16 +402,19 @@
         const res = await api('/api/admin/enquiries');
         state.enquiries = res.enquiries;
       } else if (tab === 'menus') {
-        const [mRes, cRes, pRes, ccRes] = await Promise.all([
+        const [mRes, cRes, pRes, ccRes, ctRes] = await Promise.all([
           api('/api/admin/menus'),
           api('/api/admin/categories'),
           api('/api/admin/pages'),
-          api('/api/admin/curated-collections')
+          api('/api/admin/curated-collections'),
+          api('/api/admin/content')
         ]);
         state.menus = mRes.menus;
         state.categories = cRes.categories;
         state.pages = pRes.pages;
         state.curatedCollections = ccRes.collections;
+        state.content = ctRes.content || state.content;
+        state.menuPromosDraft = null;
       } else if (tab === 'buttonLinks') {
         const [bRes, cRes, pRes, ccRes] = await Promise.all([
           api('/api/admin/button-links'),
@@ -3243,8 +3248,38 @@
     ['heart', 'Anniversary'], ['cake', 'Birthday'], ['wedding', 'Wedding'], ['lamp', 'Auspicious'], ['pen', 'Personalized'], ['pricetag', 'Price Tag']
   ];
 
+  function buildMenuQuickUrls() {
+    return [
+      ['Home', '#/'],
+      ['About Us', '#/about'],
+      ['Shop All Jewellery', '#/shop/'],
+      ['Curated Collections Page', '#/collections'],
+      ['Contact Us', '#/contact'],
+      ...state.categories.map(c => [`Category: ${c.name}`, `#/shop/${encodeURIComponent(c.name)}`]),
+      ...(state.curatedCollections || []).map(cc => [`Collection: ${cc.name}`, `#/collection/${encodeURIComponent(cc.slug)}`]),
+      ...state.pages.map(p => [`Page: ${p.title}`, `#/page/${encodeURIComponent(p.slug)}`])
+    ];
+  }
+
+  const DEFAULT_ADMIN_MENU_PROMOS = {
+    mega_all: [
+      { image: 'images/hero-mugappu.jpg', subtitle: 'New Collection', title: 'Mugappu Chain', url: '#/shop/Mugappu%20Chain', pos: '62% 50%', open_in_new_tab: false, is_active: true },
+      { image: 'images/coll-silver.jpg', subtitle: 'Authorized Dealer', title: 'Zilara Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 38%', open_in_new_tab: false, is_active: true }
+    ],
+    mega_gold: [
+      { image: 'images/coll-gold.jpg', subtitle: '916 Gold', title: 'Explore Gold', url: '#/shop/916%20Gold%20Jewellery', pos: '50% 35%', open_in_new_tab: false, is_active: true },
+      { image: 'images/hero2.jpg', subtitle: 'Heritage Designs', title: 'Shop Gold', url: '#/shop/916%20Gold%20Jewellery', pos: '70% 50%', open_in_new_tab: false, is_active: true }
+    ],
+    mega_silver: [
+      { image: 'images/coll-silver.jpg', subtitle: '92.5 Sterling', title: 'Explore Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 38%', open_in_new_tab: false, is_active: true },
+      { image: 'images/cat-silver.jpg', subtitle: 'Zilara Silver', title: 'Shop Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 40%', open_in_new_tab: false, is_active: true }
+    ]
+  };
+
   function openMenuModal(menu = null, defaultParentId = null, modeLabel = null) {
     const m = menu || { label: '', url: '#/', parent_id: defaultParentId, menu_type: defaultParentId ? 'link' : 'link', group_title: '', icon: '', display_order: '', is_visible: true, open_in_new_tab: false };
+    const itemImgs = state.content?.header_config?.menu_item_images || {};
+    let curItemImg = (menu && menu.id != null) ? (itemImgs[String(menu.id)] || '') : '';
     const topChoices = state.menus.filter(top => !menu || top.id !== menu.id);
     const parentChoices = [];
     for (const top of topChoices) {
@@ -3255,16 +3290,7 @@
         }
       }
     }
-    const quickUrls = [
-      ['Home', '#/'],
-      ['About Us', '#/about'],
-      ['Shop All Jewellery', '#/shop/'],
-      ['Curated Collections Page', '#/collections'],
-      ['Contact Us', '#/contact'],
-      ...state.categories.map(c => [`Category: ${c.name}`, `#/shop/${encodeURIComponent(c.name)}`]),
-      ...(state.curatedCollections || []).map(cc => [`Collection: ${cc.name}`, `#/collection/${encodeURIComponent(cc.slug)}`]),
-      ...state.pages.map(p => [`Page: ${p.title}`, `#/page/${encodeURIComponent(p.slug)}`])
-    ];
+    const quickUrls = buildMenuQuickUrls();
 
     const modalTitle = menu ? `Edit Menu: ${m.label}` : (modeLabel || 'Add Menu / Dropdown Item');
     openModal(modalTitle, `
@@ -3321,6 +3347,21 @@
             </div>
           </div>
         </div>
+        <div class="field full">
+          <label>Menu Item Image (Optional — displayed in dropdown beside menu label)</label>
+          <input type="hidden" id="mf-img-val" value="${esc(curItemImg)}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px">
+            <div style="display:flex;align-items:center;gap:10px">
+              <img id="mf-img-prev" class="thumb" style="width:44px;height:44px;${curItemImg ? '' : 'display:none'}" src="${curItemImg ? esc(imgSrc(curItemImg)) : ''}" alt="">
+              <span id="mf-img-txt" style="font-size:12.5px;color:var(--mut)">${curItemImg ? esc(curItemImg) : 'No custom image set (uses icon if selected)'}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <input type="file" id="mf-img-up" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:190px">
+              <button type="button" class="btn btn-sm btn-outline" id="mf-img-pick">Pick from Library</button>
+              <button type="button" class="btn btn-sm btn-outline" id="mf-img-clr" ${curItemImg ? '' : 'style="display:none"'}>Remove Image</button>
+            </div>
+          </div>
+        </div>
         <div class="field">
           <label>Display Order</label>
           <input name="display_order" type="number" min="1" step="1" value="${m.display_order || ''}" placeholder="Auto">
@@ -3352,6 +3393,31 @@
       };
       pickBtn.onclick = () => openLucideIconPicker(iconInput.value, refreshIconUi);
       clrBtn.onclick = () => refreshIconUi('');
+      const imgInput = body.querySelector('#mf-img-val');
+      const imgPrev = body.querySelector('#mf-img-prev');
+      const imgTxt = body.querySelector('#mf-img-txt');
+      const imgClr = body.querySelector('#mf-img-clr');
+      const refreshItemImg = url => {
+        curItemImg = String(url || '').trim();
+        imgInput.value = curItemImg;
+        imgPrev.src = curItemImg ? imgSrc(curItemImg) : '';
+        imgPrev.style.display = curItemImg ? 'block' : 'none';
+        imgTxt.textContent = curItemImg || 'No custom image set (uses icon if selected)';
+        imgClr.style.display = curItemImg ? 'inline-flex' : 'none';
+      };
+      body.querySelector('#mf-img-up').onchange = async e => {
+        if (!e.target.files.length) return;
+        const fd = new FormData();
+        fd.append('folder', 'menus');
+        fd.append('files', e.target.files[0]);
+        try {
+          const res = await api('/api/admin/media/upload', { method: 'POST', body: fd });
+          refreshItemImg(res.files[0].url);
+          toast('Menu image uploaded');
+        } catch (err) { toast(err.message, true); }
+      };
+      body.querySelector('#mf-img-pick').onclick = () => openMediaPicker(refreshItemImg, 'menus');
+      imgClr.onclick = () => refreshItemImg('');
       body.querySelector('#mf-cancel').onclick = closeModal;
       body.querySelector('#menu-form').onsubmit = async e => {
         e.preventDefault();
@@ -3364,12 +3430,15 @@
             menu_type: f.menu_type.value,
             group_title: f.group_title.value.trim(),
             icon: f.icon.value.trim(),
+            menu_image: imgInput.value.trim(),
             is_visible: f.is_visible.checked,
             open_in_new_tab: f.open_in_new_tab.checked
           };
           if (f.display_order.value !== '') payload.display_order = Number(f.display_order.value);
-          if (menu) await api(`/api/admin/menus/${menu.id}`, { method: 'PUT', body: payload });
-          else await api('/api/admin/menus', { method: 'POST', body: payload });
+          const res = menu
+            ? await api(`/api/admin/menus/${menu.id}`, { method: 'PUT', body: payload })
+            : await api('/api/admin/menus', { method: 'POST', body: payload });
+          if (res && res.content) state.content = res.content;
           toast('Navigation menu saved & synced with website');
           closeModal();
           await loadTabData('menus');
@@ -3378,10 +3447,128 @@
     });
   }
 
+  function ensureMenuPromosDraft() {
+    if (!state.menuPromosDraft) {
+      const saved = state.content?.header_config?.menu_promos || {};
+      const out = {};
+      for (const [k, defArr] of Object.entries(DEFAULT_ADMIN_MENU_PROMOS)) {
+        out[k] = Array.isArray(saved[k]) ? saved[k].map(x => ({ ...x })) : defArr.map(x => ({ ...x }));
+      }
+      for (const [k, val] of Object.entries(saved)) {
+        if (!out[k] && Array.isArray(val)) out[k] = val.map(x => ({ ...x }));
+      }
+      state.menuPromosDraft = out;
+    }
+    return state.menuPromosDraft;
+  }
+
   function renderMenus() {
     const totalCount = state.menus.reduce((acc, m) => acc + 1 + (m.children || []).reduce((a2, c) => a2 + 1 + (c.children || []).length, 0), 0);
+    const hc = state.content?.header_config || {};
+    const openMode = hc.menu_open_mode === 'click' ? 'click' : 'hover';
+    const itemImgs = hc.menu_item_images || {};
+    const promosDraft = ensureMenuPromosDraft();
+    const promoGroups = [];
+    const seenKeys = new Set();
+    for (const m of state.menus) {
+      const mt = m.menu_type || 'link';
+      const key = (mt && DEFAULT_ADMIN_MENU_PROMOS[mt]) ? mt : `menu_${m.id}`;
+      if ((mt && mt.startsWith('mega_')) || (m.children && m.children.length)) {
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          promoGroups.push({ key, label: `${m.label}${mt.startsWith('mega_') ? ' (' + mt.replace('mega_', '').toUpperCase() + ')' : ' (Dropdown)'}` });
+        }
+      }
+    }
+    for (const [defK, defLbl] of [['mega_all', 'All Jewellery (mega_all)'], ['mega_gold', 'Gold (mega_gold)'], ['mega_silver', 'Silver (mega_silver)']]) {
+      if (!seenKeys.has(defK)) {
+        seenKeys.add(defK);
+        promoGroups.push({ key: defK, label: defLbl });
+      }
+    }
+    if (!seenKeys.has(state.menuPromoSelKey) && promoGroups.length) {
+      state.menuPromoSelKey = promoGroups[0].key;
+    }
+    const selKey = state.menuPromoSelKey || 'mega_all';
+    const curCards = Array.isArray(promosDraft[selKey]) ? promosDraft[selKey] : [];
+    const quickUrls = buildMenuQuickUrls();
 
     return `
+      <div class="two-col" style="margin-bottom:18px">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Menu Opening Behaviour</h3>
+            <button class="btn btn-plum btn-sm" id="save-menu-mode-btn">Save Behaviour</button>
+          </div>
+          <div class="panel-body">
+            <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Choose how dropdown menus open when customers interact with navigation items across desktop, tablet and mobile.</p>
+            <div style="display:grid;gap:10px">
+              <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid ${openMode === 'hover' ? 'var(--gold)' : '#e6d5c0'};border-radius:8px;cursor:pointer">
+                <input type="radio" name="menu_open_mode" value="hover" ${openMode === 'hover' ? 'checked' : ''} style="width:auto;margin-top:3px">
+                <span>
+                  <b style="color:var(--plum);display:block">Hover (Open on mouse hover)</b>
+                  <small style="color:var(--mut)">Dropdowns open automatically on mouse hover on desktop, and open on tap on touch/mobile devices.</small>
+                </span>
+              </label>
+              <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid ${openMode === 'click' ? 'var(--gold)' : '#e6d5c0'};border-radius:8px;cursor:pointer">
+                <input type="radio" name="menu_open_mode" value="click" ${openMode === 'click' ? 'checked' : ''} style="width:auto;margin-top:3px">
+                <span>
+                  <b style="color:var(--plum);display:block">Click (Open only when clicked)</b>
+                  <small style="color:var(--mut)">Dropdowns stay closed on hover and open/toggle only when clicked across desktop, tablet and mobile.</small>
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="menu-promos-panel">
+          <div class="panel-head">
+            <h3>Menu Images &amp; Destination Links</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${DEFAULT_ADMIN_MENU_PROMOS[selKey] ? `<button class="btn btn-outline btn-sm" id="mp-reset-btn" type="button">Restore Default</button>` : ''}
+              <button class="btn btn-plum btn-sm" id="mp-save-btn" type="button">Save Menu Images &amp; Links</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <label for="mp-menu-sel" style="font-size:13px;font-weight:600;color:var(--plum)">Menu:</label>
+              <select id="mp-menu-sel" style="max-width:280px">
+                ${promoGroups.map(g => `<option value="${esc(g.key)}" ${g.key === selKey ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+              </select>
+              <button class="btn btn-sm btn-outline" id="mp-add-card-btn" type="button">+ Add Image Card</button>
+            </div>
+            ${curCards.length ? curCards.map((card, ci) => `
+              <div class="menu-tree-item" style="background:#fbf4ea;border-color:#e6d5c0">
+                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+                  <img class="thumb" style="width:92px;height:52px;object-fit:cover" src="${esc(imgSrc(card.image))}" alt="">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <input type="file" class="mp-upload" data-i="${ci}" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:190px">
+                    <button type="button" class="btn btn-sm btn-outline mp-pick-img" data-i="${ci}">Pick from Library</button>
+                    <button type="button" class="btn btn-sm btn-danger mp-del-card" data-i="${ci}">Remove</button>
+                  </div>
+                </div>
+                <div class="form-grid">
+                  <div class="field"><label>Eyebrow / Subtitle</label><input type="text" class="mp-in" data-i="${ci}" data-k="subtitle" value="${esc(card.subtitle || '')}" placeholder="e.g. New Collection"></div>
+                  <div class="field"><label>Card Title</label><input type="text" class="mp-in" data-i="${ci}" data-k="title" value="${esc(card.title || '')}" placeholder="e.g. Mugappu Chain"></div>
+                  <div class="field"><label>Destination URL</label><input type="text" class="mp-in" data-i="${ci}" data-k="url" value="${esc(card.url || '#/')}" placeholder="#/shop/..."></div>
+                  <div class="field">
+                    <label>Quick-Pick Link</label>
+                    <select class="mp-qpick" data-i="${ci}">
+                      <option value="">Select page or category...</option>
+                      ${quickUrls.map(([lbl, u]) => `<option value="${esc(u)}" ${card.url === u ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp-chk" data-i="${ci}" data-k="is_active" ${card.is_active !== false ? 'checked' : ''} style="width:auto"> Visible</label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp-chk" data-i="${ci}" data-k="open_in_new_tab" ${card.open_in_new_tab ? 'checked' : ''} style="width:auto"> Open in New Tab</label>
+                </div>
+              </div>
+            `).join('') : '<p style="font-size:13px;color:var(--mut)">No promo image cards configured for this dropdown yet. Click <b>+ Add Image Card</b> to attach a visual banner and link to this menu.</p>'}
+          </div>
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-head">
           <h2>Header &amp; Mobile Navigation Menus (${state.menus.length} Main &middot; ${totalCount} Total Items)</h2>
@@ -3405,7 +3592,7 @@
                     <button class="btn btn-sm btn-outline mv-menu" data-i="${idx}" data-d="1" ${idx === state.menus.length - 1 ? 'disabled' : ''}>&darr;</button>
                     <div>
                       <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
-                        ${m.icon ? renderLucidePreview(m.icon, 16) : ''}
+                        ${itemImgs[String(m.id)] ? `<img class="thumb" style="width:22px;height:22px;object-fit:cover;border-radius:4px" src="${esc(imgSrc(itemImgs[String(m.id)]))}" alt="">` : (m.icon ? renderLucidePreview(m.icon, 16) : '')}
                         <b>#${m.display_order} &middot; ${esc(m.label)}</b>
                         ${lucideIconBadgeHtml(m.icon || '')}
                       </span>
@@ -3433,6 +3620,7 @@
                             <span title="Drag to reorder" style="cursor:grab;color:var(--gold)">&#9776;</span>
                             <div>
                               <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                ${itemImgs[String(ch.id)] ? `<img class="thumb" style="width:20px;height:20px;object-fit:cover;border-radius:4px" src="${esc(imgSrc(itemImgs[String(ch.id)]))}" alt="">` : ''}
                                 <b>#${ch.display_order} &middot; ${esc(ch.label)}</b>
                                 ${lucideIconBadgeHtml(ch.icon || '')}
                               </span>
@@ -3499,6 +3687,112 @@
       }
       return null;
     };
+    const saveMenuModeBtn = document.getElementById('save-menu-mode-btn');
+    if (saveMenuModeBtn) {
+      saveMenuModeBtn.onclick = async () => {
+        const picked = root.querySelector('input[name="menu_open_mode"]:checked')?.value || 'hover';
+        try {
+          const res = await api('/api/admin/content', {
+            method: 'PUT',
+            body: { header_config: { menu_open_mode: picked } }
+          });
+          state.content = res.content || state.content;
+          toast(`Menu opening behaviour set to ${picked === 'click' ? 'Click' : 'Hover'} & synced`);
+          render();
+        } catch (err) { toast(err.message, true); }
+      };
+    }
+
+    const mpSel = document.getElementById('mp-menu-sel');
+    if (mpSel) {
+      mpSel.onchange = () => {
+        state.menuPromoSelKey = mpSel.value;
+        render();
+      };
+    }
+    const mpDraft = ensureMenuPromosDraft();
+    const mpKey = state.menuPromoSelKey || 'mega_all';
+    if (!Array.isArray(mpDraft[mpKey])) mpDraft[mpKey] = [];
+    const mpCards = mpDraft[mpKey];
+    root.querySelectorAll('.mp-in').forEach(inp => {
+      inp.oninput = () => {
+        const c = mpCards[Number(inp.dataset.i)];
+        if (c) c[inp.dataset.k] = inp.value;
+      };
+    });
+    root.querySelectorAll('.mp-qpick').forEach(sel => {
+      sel.onchange = () => {
+        const c = mpCards[Number(sel.dataset.i)];
+        if (c && sel.value) {
+          c.url = sel.value;
+          const urlInp = root.querySelector(`.mp-in[data-i="${sel.dataset.i}"][data-k="url"]`);
+          if (urlInp) urlInp.value = sel.value;
+        }
+      };
+    });
+    root.querySelectorAll('.mp-chk').forEach(chk => {
+      chk.onchange = () => {
+        const c = mpCards[Number(chk.dataset.i)];
+        if (c) c[chk.dataset.k] = chk.checked;
+      };
+    });
+    root.querySelectorAll('.mp-upload').forEach(inp => {
+      inp.onchange = async e => {
+        if (!e.target.files.length) return;
+        const fd = new FormData();
+        fd.append('folder', 'menus');
+        fd.append('files', e.target.files[0]);
+        try {
+          const res = await api('/api/admin/media/upload', { method: 'POST', body: fd });
+          const c = mpCards[Number(inp.dataset.i)];
+          if (c) { c.image = res.files[0].url; render(); }
+          toast('Menu promo image uploaded');
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+    root.querySelectorAll('.mp-pick-img').forEach(b => {
+      b.onclick = () => {
+        const i = Number(b.dataset.i);
+        openMediaPicker(url => { if (mpCards[i]) { mpCards[i].image = url; render(); } }, 'menus');
+      };
+    });
+    root.querySelectorAll('.mp-del-card').forEach(b => {
+      b.onclick = () => {
+        mpCards.splice(Number(b.dataset.i), 1);
+        render();
+      };
+    });
+    const mpAddBtn = document.getElementById('mp-add-card-btn');
+    if (mpAddBtn) {
+      mpAddBtn.onclick = () => {
+        mpCards.push({ image: 'images/hero-experience.jpg', subtitle: 'Featured', title: 'Explore Jewellery', url: '#/shop/', pos: '50% 50%', open_in_new_tab: false, is_active: true });
+        render();
+      };
+    }
+    const mpResetBtn = document.getElementById('mp-reset-btn');
+    if (mpResetBtn) {
+      mpResetBtn.onclick = () => {
+        if (!DEFAULT_ADMIN_MENU_PROMOS[mpKey]) return;
+        mpDraft[mpKey] = DEFAULT_ADMIN_MENU_PROMOS[mpKey].map(x => ({ ...x }));
+        render();
+      };
+    }
+    const mpSaveBtn = document.getElementById('mp-save-btn');
+    if (mpSaveBtn) {
+      mpSaveBtn.onclick = async () => {
+        try {
+          const res = await api('/api/admin/content', {
+            method: 'PUT',
+            body: { header_config: { menu_promos: mpDraft } }
+          });
+          state.content = res.content || state.content;
+          state.menuPromosDraft = null;
+          toast('Menu images and destination links saved & synced');
+          render();
+        } catch (err) { toast(err.message, true); }
+      };
+    }
+
     document.getElementById('btn-add-menu').onclick = () => openMenuModal(null, null, 'Add New Main Menu');
     document.getElementById('btn-add-dropdown').onclick = () => openMenuModal(null, state.menus[0]?.id || null, 'Add New Dropdown Menu');
     document.getElementById('btn-add-submenu').onclick = () => {

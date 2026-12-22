@@ -3026,21 +3026,24 @@
     }
 
     .cat div {
-      padding: 0;
+      padding: 0 8px;
       bottom: 24px
     }
 
     .cat h3 {
       white-space: nowrap;
-      font-size: clamp(11px, 5cqw, 17px);
-      letter-spacing: .08em;
+      font-size: 18px !important;
+      line-height: 1.25;
+      font-weight: 600;
+      letter-spacing: .04em;
       position: relative;
       display: inline-block;
-      max-width: calc(100% - 24px);
+      max-width: calc(100% - 16px);
       overflow: hidden;
       text-overflow: ellipsis;
       vertical-align: top;
-      padding-bottom: 8px
+      padding-bottom: 8px;
+      margin: 0
     }
 
     .cat h3:after {
@@ -6012,6 +6015,39 @@
       }
     }
 
+    .gal-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 6;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--gold);
+      background: #3b0021cc;
+      color: var(--gold2);
+      font-size: 24px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background .25s, color .25s, opacity .25s
+    }
+
+    .gal-nav:hover {
+      background: var(--gold);
+      color: var(--plum)
+    }
+
+    .gal-nav.l {
+      left: 10px
+    }
+
+    .gal-nav.r {
+      right: 10px
+    }
+
     .main.zm {
       touch-action: none
     }
@@ -6065,7 +6101,7 @@
       transition: transform .3s
     }
 
-    .nav>div>ul>li.dd:hover>a .cv,
+    .nav:not(.menu-click)>div>ul>li.dd:hover>a .cv,
     .nav>div>ul>li.dd.open>a .cv {
       transform: rotate(180deg)
     }
@@ -6107,10 +6143,24 @@
 
     @media(min-width:761px) {
 
-      .nav li.dd:hover>.mm,
-      .nav li.dd:focus-within>.mm {
+      .nav:not(.menu-click) li.dd:hover>.mm,
+      .nav:not(.menu-click) li.dd:focus-within>.mm {
         opacity: 1;
         visibility: visible;
+        transform: none
+      }
+
+      .nav.menu-click li.dd:hover:not(.open)>.mm,
+      .nav.menu-click li.dd:focus-within:not(.open)>.mm {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none
+      }
+
+      .nav.menu-click li.dd.open>.mm {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
         transform: none
       }
     }
@@ -6569,9 +6619,16 @@
     }
 
     /* gift store & custom dropdown menu */
-    .nav li.dd.gift .mm .mmw,
-    .nav li.dd.cust .mm .mmw {
+    .nav li.dd.gift:not(.has-mp) .mm .mmw,
+    .nav li.dd.cust:not(.has-mp) .mm .mmw {
       grid-template-columns: minmax(0, 1fr)
+    }
+
+    .mm .mmc.gm .ico img {
+      width: 34px;
+      height: 34px;
+      object-fit: cover;
+      border-radius: 9px
     }
 
     .mm a.mi.sub {
@@ -8104,7 +8161,7 @@
       }; tick()
     }
     addEventListener('click', e => { if (!e.target.closest('.sbox')) { const b = $('#sg'); b && b.classList.remove('on') } if (!e.target.closest('.gr')) { const g = $('#gr'); g && g.classList.remove('open') } if (!e.target.closest('.sortw')) { const w = $('#sortw'); w && w.classList.remove('open') } });
-    addEventListener('keydown', e => { if (e.key == 'Escape') { closePop(); const g = $('#gr'); g && g.classList.remove('open'); const w = $('#sortw'); w && w.classList.remove('open') } });
+    addEventListener('keydown', e => { if (e.key == 'Escape') { closePop(); const g = $('#gr'); g && g.classList.remove('open'); const w = $('#sortw'); w && w.classList.remove('open'); document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); if (x.firstChild) x.firstChild.setAttribute('aria-expanded', 'false') }) } });
     const CV = '<svg class=cv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg>';
     /* ===== v14 : GRT-style mega menu (All Jewellery / Gold / Silver) + custom line-icon sprite ===== */
     const SPR = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><symbol id="ic-studs" viewBox="0 0 24 24"><circle cx="6.8" cy="12" r="4.6" style="fill:var(--ia)"/><circle cx="6.8" cy="12" r="2.1" style="fill:#fff"/><circle cx="6.8" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="17.2" cy="12" r="4.6" style="fill:var(--ia)"/><circle cx="17.2" cy="12" r="2.1" style="fill:#fff"/><circle cx="17.2" cy="12" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="ic-hangings" viewBox="0 0 24 24"><circle cx="7" cy="5.6" r="1.5" style="fill:var(--ia)"/><path d="M7 7.1v2.7"/><path d="M7 9.8c2.2 2.4 3.1 4.2 3.1 5.9a3.1 3.1 0 0 1-6.2 0c0-1.7.9-3.5 3.1-5.9z" style="fill:var(--ia)"/><circle cx="17" cy="5.6" r="1.5" style="fill:var(--ia)"/><path d="M17 7.1v2.7"/><path d="M17 9.8c2.2 2.4 3.1 4.2 3.1 5.9a3.1 3.1 0 0 1-6.2 0c0-1.7.9-3.5 3.1-5.9z" style="fill:var(--ia)"/></symbol><symbol id="ic-drops" viewBox="0 0 24 24"><circle cx="6.5" cy="4.2" r="1.4" style="fill:var(--ia)"/><path d="M6.5 5.6V7"/><path d="M6.5 7c3 3.3 4 5.6 4 8a4 4 0 0 1-8 0c0-2.4 1-4.7 4-8z" style="fill:var(--ia)"/><circle cx="6.5" cy="15" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="4.2" r="1.4" style="fill:var(--ia)"/><path d="M17.5 5.6V7"/><path d="M17.5 7c3 3.3 4 5.6 4 8a4 4 0 0 1-8 0c0-2.4 1-4.7 4-8z" style="fill:var(--ia)"/><circle cx="17.5" cy="15" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-jhumkas" viewBox="0 0 24 24"><circle cx="6.5" cy="3.4" r="1.3" style="fill:var(--ia)"/><path d="M6.5 4.7v2.9"/><path d="M2.0 17.2L3.5 12.2a3 4.6 0 0 1 6 0l1.5 5z" style="fill:var(--ia)"/><path d="M2.75 14.8h7.5"/><circle cx="6.5" cy="19.8" r="1.1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="3.4" r="1.3" style="fill:var(--ia)"/><path d="M17.5 4.7v2.9"/><path d="M13.0 17.2L14.5 12.2a3 4.6 0 0 1 6 0l1.5 5z" style="fill:var(--ia)"/><path d="M13.75 14.8h7.5"/><circle cx="17.5" cy="19.8" r="1.1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-hoops" viewBox="0 0 24 24"><path fill-rule="evenodd" style="fill:var(--ia)" d="M1.7000000000000002 9.4a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0zM3.5 9.4a3 3 0 1 0 6 0a3 3 0 1 0-6 0z"/><circle cx="6.5" cy="16.3" r="1.5" style="fill:var(--ia)"/><path fill-rule="evenodd" style="fill:var(--ia)" d="M12.7 9.4a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0zM14.5 9.4a3 3 0 1 0 6 0a3 3 0 1 0-6 0z"/><circle cx="17.5" cy="16.3" r="1.5" style="fill:var(--ia)"/></symbol><symbol id="ic-pendant" viewBox="0 0 24 24"><path d="M5.5 3 12 9.4 18.5 3"/><circle cx="12" cy="10.8" r="1.4" style="fill:var(--ia)"/><path d="M12 12.7c2.6 2.8 3.6 4.6 3.6 6.2a3.6 3.6 0 0 1-7.2 0c0-1.6 1-3.4 3.6-6.2z" style="fill:var(--ia)"/><circle cx="12" cy="18.2" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-ring" viewBox="0 0 24 24"><circle cx="12" cy="15.6" r="5.3"/><circle cx="12" cy="7.9" r="2.7" style="fill:var(--ia)"/><circle cx="12" cy="7.9" r="1" style="fill:#fff"/><path d="M12 1.9v1.3M7.8 3.4l.9.9M16.2 3.4l-.9.9"/></symbol><symbol id="ic-engage" viewBox="0 0 24 24"><circle cx="12" cy="16.5" r="5.1"/><path d="M7.8 5.8 9.9 3h4.2l2.1 2.8L12 10.8z" style="fill:var(--ia)"/><path d="M7.8 5.8h8.4M10.5 5.8 12 3l1.5 2.8M10.3 5.8 12 10.8l1.7-5"/><path d="M20 2.6v2.6M18.7 3.9h2.6"/></symbol><symbol id="ic-casualring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="5.2"/><circle cx="12.00" cy="5.30" r=".8" fill="currentColor" stroke="none"/><circle cx="9.17" cy="5.93" r=".8" fill="currentColor" stroke="none"/><circle cx="14.83" cy="5.93" r=".8" fill="currentColor" stroke="none"/><circle cx="6.87" cy="7.69" r=".8" fill="currentColor" stroke="none"/><circle cx="17.13" cy="7.69" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="ic-adjring" viewBox="0 0 24 24"><path d="M9.4 6.9A6.9 6.9 0 1 0 14.6 6.9"/><circle cx="9.1" cy="5.9" r="1.5" style="fill:var(--ia)"/><circle cx="14.9" cy="5.9" r="1.5" style="fill:var(--ia)"/></symbol><symbol id="ic-bangles" viewBox="0 0 24 24"><path d="M3.5 7.4v2.3a8.5 3.1 0 0 0 17 0V7.4" style="fill:var(--ia)"/><ellipse cx="12" cy="7.4" rx="8.5" ry="3.1" style="fill:#fff"/><path d="M3.5 14.2v2.3a8.5 3.1 0 0 0 17 0V14.2" style="fill:var(--ia)"/><ellipse cx="12" cy="14.2" rx="8.5" ry="3.1" style="fill:#fff"/></symbol><symbol id="ic-cuff" viewBox="0 0 24 24"><path d="M3.5 8.2Q12 3.4 20.5 8.2v7.6Q12 20.6 3.5 15.8z" style="fill:var(--ia)"/><circle cx="12" cy="12" r="1.9" style="fill:#fff"/><circle cx="12" cy="12" r=".7" fill="currentColor" stroke="none"/><path d="M5.8 10.4v3.2M18.2 10.4v3.2"/></symbol><symbol id="ic-chainbr" viewBox="0 0 24 24"><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(19.90 12.00) rotate(90)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(17.59 17.59) rotate(135)" /><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(12.00 19.90) rotate(180)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(6.41 17.59) rotate(225)" /><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(4.10 12.00) rotate(270)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(6.41 6.41) rotate(315)" /><rect x="-3.1" y="-1.5" width="6.2" height="3.0" rx="1.5" transform="translate(12.00 4.10) rotate(360)" style="fill:var(--ia)"/><rect x="-2.6" y="-0.85" width="5.2" height="1.7" rx="0.85" transform="translate(17.59 6.41) rotate(405)" /></symbol><symbol id="ic-banglebr" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6.4" style="fill:var(--ia)"/><ellipse cx="12" cy="12" rx="6.6" ry="3.9" style="fill:#fff"/><path d="M12 16.6l1.4 1.6L12 19.8l-1.4-1.6z" style="fill:var(--ia)" transform="translate(0 -.5)"/></symbol><symbol id="ic-adjbr" viewBox="0 0 24 24"><path d="M9.2 7.2A9 6.1 0 1 0 14.8 7.2"/><circle cx="8.7" cy="6.4" r="1.6" style="fill:var(--ia)"/><circle cx="15.3" cy="6.4" r="1.6" style="fill:var(--ia)"/><path d="M10 19.1h4"/></symbol><symbol id="ic-mangalsutra" viewBox="0 0 24 24"><path d="M4.5 3C5 11 8.5 15.4 12 16c3.5-.6 7-5 7.5-13" stroke-dasharray=".1 2.7" stroke-width="2"/><path d="M7.8 3c.4 6 2.2 8.8 4.2 9.4 2-.6 3.8-3.4 4.2-9.4"/><path d="M12 12.4V16"/><circle cx="12" cy="19" r="2.7" style="fill:var(--ia)"/><circle cx="12" cy="19" r=".9" fill="currentColor" stroke="none"/></symbol><symbol id="ic-chain" viewBox="0 0 24 24"><g transform="translate(12 12) rotate(-45) scale(1.12) translate(-12 -12)"><rect x="1.55" y="9.5" width="8.5" height="5" rx="2.5" style="fill:var(--ia)"/><rect x="7.75" y="10.8" width="8.5" height="2.4" rx="1.2"/><rect x="13.95" y="9.5" width="8.5" height="5" rx="2.5" style="fill:var(--ia)"/></g></symbol><symbol id="ic-necklace" viewBox="0 0 24 24"><path d="M4 3.5C4 12.5 7.5 17 12 17s8-4.5 8-13.5"/><path d="M7.4 3.5c.3 6 2.1 9 4.6 9s4.3-3 4.6-9" stroke-dasharray=".1 2.3" stroke-width="1.8"/><path d="M12 17.6l2.3 2.6-2.3 2.6-2.3-2.6z" style="fill:var(--ia)"/></symbol><symbol id="ic-shortneck" viewBox="0 0 24 24"><path d="M4 5.5C4.6 11.5 8 14.5 12 14.5s7.4-3 8-9"/><path d="M7.2 5c.6 3 2.4 4.9 4.8 4.9s4.2-1.9 4.8-4.9" stroke-dasharray=".1 2.4" stroke-width="1.8"/><path d="M12 16.2c1.6 1.7 2.2 2.9 2.2 4a2.2 2.2 0 0 1-4.4 0c0-1.1.6-2.3 2.2-4z" style="fill:var(--ia)"/></symbol><symbol id="ic-longneck" viewBox="0 0 24 24"><path d="M7.5 3C6 12 8.6 18.4 12 18.4S18 12 16.5 3"/><circle cx="12" cy="20.4" r="2.3" style="fill:var(--ia)"/><circle cx="12" cy="20.4" r=".8" fill="currentColor" stroke="none"/></symbol><symbol id="ic-choker" viewBox="0 0 24 24"><path d="M3 6.5Q12 16 21 6.5V10Q12 19.5 3 10z" style="fill:var(--ia)"/><circle cx="12" cy="13.1" r="1.7" style="fill:#fff"/><circle cx="12" cy="13.1" r=".7" fill="currentColor" stroke="none"/><circle cx="7.4" cy="10.9" r=".7" fill="currentColor" stroke="none"/><circle cx="16.6" cy="10.9" r=".7" fill="currentColor" stroke="none"/></symbol><symbol id="ic-nosepin" viewBox="0 0 24 24"><circle cx="9.4" cy="9" r="4.6" style="fill:var(--ia)"/><circle cx="9.4" cy="9" r="1.9" style="fill:#fff"/><path d="M13 12.4c3.6 1.6 6.7 3 6.2 6-.2 1.6-1.9 2.4-3.4 1.9"/></symbol><symbol id="ic-anklet" viewBox="0 0 24 24"><path d="M3 9Q12 16 21 9"/><circle cx="7.5" cy="13.5" r="1.7" style="fill:var(--ia)"/><circle cx="12" cy="14.4" r="1.7" style="fill:var(--ia)"/><circle cx="16.5" cy="13.5" r="1.7" style="fill:var(--ia)"/><circle cx="3" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="21" cy="9" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="ic-toering" viewBox="0 0 24 24"><circle cx="12" cy="15" r="6"/><circle cx="12" cy="3.9" r="1.35" style="fill:var(--ia)"/><circle cx="14.1" cy="6" r="1.35" style="fill:var(--ia)"/><circle cx="12" cy="8.1" r="1.35" style="fill:var(--ia)"/><circle cx="9.9" cy="6" r="1.35" style="fill:var(--ia)"/><circle cx="12" cy="6" r=".7" fill="currentColor" stroke="none"/></symbol><symbol id="ic-female" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5" style="fill:var(--ia)"/><path d="M12 14v7.4M8.8 18.2h6.4"/></symbol><symbol id="ic-male" viewBox="0 0 24 24"><circle cx="10" cy="14" r="5" style="fill:var(--ia)"/><path d="M13.6 10.4 20 4M14.8 4H20v5.2"/></symbol><symbol id="ic-kids" viewBox="0 0 24 24"><circle cx="12" cy="13.2" r="7.6" style="fill:var(--ia)"/><path d="M12 5.6C11 4 12.4 2.4 14.2 3.3"/><circle cx="9.1" cy="12.6" r=".95" fill="currentColor" stroke="none"/><circle cx="14.9" cy="12.6" r=".95" fill="currentColor" stroke="none"/><path d="M9.4 16Q12 18.3 14.6 16"/></symbol><symbol id="ic-articles" viewBox="0 0 24 24"><path d="M8.5 3h7l-1 4c2.8 1.4 4 3.8 4 6.6 0 3.8-2.6 6.4-6.5 6.4s-6.5-2.6-6.5-6.4c0-2.8 1.2-5.2 4-6.6z" style="fill:var(--ia)"/><path d="M8.5 3h7M9 11.5c1 1 5 1 6 0"/></symbol><symbol id="ic-voucher" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="1.5" style="fill:var(--ia)"/><path d="M12 9v11M3 13h18"/><path d="M12 9C11 5.6 7.4 5.4 7.4 7.4S10.6 9 12 9zM12 9c1-3.4 4.6-3.6 4.6-1.6S13.4 9 12 9z"/></symbol><symbol id="ic-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.8-4.7-7.8-10.4A4.3 4.3 0 0 1 12 7.7a4.3 4.3 0 0 1 7.8 2.4c0 5.7-7.8 10.4-7.8 10.4z" style="fill:var(--ia)"/></symbol><symbol id="ic-cake" viewBox="0 0 24 24"><rect x="4.5" y="12" width="15" height="8" rx="1" style="fill:var(--ia)"/><path d="M4.5 15.5c2 1.6 3.4 1.6 5 0s3.4-1.6 5 0 3.4 1.6 5 0M12 12V8.5"/><path d="M12 7.6c-1.3-1.2-.8-2.6 0-3.6.8 1 1.3 2.4 0 3.6z"/></symbol><symbol id="ic-wedding" viewBox="0 0 24 24"><circle cx="8.8" cy="14.5" r="5" /><circle cx="15.2" cy="14.5" r="5" style="fill:var(--ia)"/><path d="M12 3.2l1.3 1.8-1.3 1.6-1.3-1.6z"/></symbol><symbol id="ic-lamp" viewBox="0 0 24 24"><path d="M3 12.5h18c0 4.4-3.8 7.5-9 7.5s-9-3.1-9-7.5z" style="fill:var(--ia)"/><path d="M12 10.8c-2.3-2.1-1.7-4.8 0-6.6 1.7 1.8 2.3 4.5 0 6.6z"/></symbol><symbol id="ic-pen" viewBox="0 0 24 24"><path d="M4 20l1.1-4.2L16.2 4.7l3.1 3.1L8.2 18.9z" style="fill:var(--ia)"/><path d="M14.2 6.7l3.1 3.1M4 20l4.2-1.1"/></symbol><symbol id="ic-pricetag" viewBox="0 0 24 24"><path d="M3.5 4.5h8.2l8.8 8.8-7.2 7.2-8.8-8.8z" style="fill:var(--ia)"/><circle cx="8" cy="9" r="1.3" fill="currentColor" stroke="none"/></symbol><symbol id="ic-unisex" viewBox="0 0 24 24"><circle cx="9" cy="12" r="5" style="fill:var(--ia)"/><circle cx="15" cy="12" r="5"/></symbol><symbol id="ic-gem" viewBox="0 0 24 24"><path d="M6.2 4h11.6l3.7 5.2L12 20.5 2.5 9.2z" style="fill:var(--ia)"/><path d="M2.5 9.2h19M9 4 7.4 9.2 12 20.5M15 4l1.6 5.2L12 20.5"/></symbol></defs></svg>';
@@ -8122,32 +8179,76 @@
       gNeck: [['Short Necklace', '', 'short necklace'], ['Long Necklace', '', 'long necklace']],
       sNeck: [['Choker', '', 'choker'], ['Short Necklace', '', 'short necklace']]
     };
+    const DEFAULT_MENU_PROMOS_FE = {
+      mega_all: [
+        { image: 'images/hero-mugappu.jpg', subtitle: 'New Collection', title: 'Mugappu Chain', url: '#/shop/Mugappu%20Chain', pos: '62% 50%', open_in_new_tab: false, is_active: true },
+        { image: 'images/coll-silver.jpg', subtitle: 'Authorized Dealer', title: 'Zilara Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 38%', open_in_new_tab: false, is_active: true }
+      ],
+      mega_gold: [
+        { image: 'images/coll-gold.jpg', subtitle: '916 Gold', title: 'Explore Gold', url: '#/shop/916%20Gold%20Jewellery', pos: '50% 35%', open_in_new_tab: false, is_active: true },
+        { image: 'images/hero2.jpg', subtitle: 'Heritage Designs', title: 'Shop Gold', url: '#/shop/916%20Gold%20Jewellery', pos: '70% 50%', open_in_new_tab: false, is_active: true }
+      ],
+      mega_silver: [
+        { image: 'images/coll-silver.jpg', subtitle: '92.5 Sterling', title: 'Explore Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 38%', open_in_new_tab: false, is_active: true },
+        { image: 'images/cat-silver.jpg', subtitle: 'Zilara Silver', title: 'Shop Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 40%', open_in_new_tab: false, is_active: true }
+      ]
+    };
+    const renderMpCards = cards => {
+      const active = (Array.isArray(cards) ? cards : []).filter(c => c && c.is_active !== false && c.image);
+      if (!active.length) return '';
+      return `<div class=mp>${active.map(c => {
+        const u = normUrl(c.url, '#/');
+        const t = c.open_in_new_tab ? ' target="_blank" rel="noopener"' : '';
+        const imgSrc = /^(https?:|data:|\/)/.test(c.image) ? c.image : c.image;
+        return `<a href="${esc(u)}"${t}><img src="${esc(imgSrc)}" alt="${esc(c.title || '')}" loading=lazy${c.pos ? ` style="object-position:${esc(c.pos)}"` : ''}><span><small>${esc(c.subtitle || '')}</small>${esc(c.title || '')}</span></a>`;
+      }).join('')}</div>`;
+    };
+    function resolveMenuPromosHtml(menuObj, defKey) {
+      const mpMap = HEADER_CFG.menu_promos || {};
+      const byMenuId = menuObj && menuObj.id != null ? mpMap[`menu_${menuObj.id}`] : null;
+      if (Array.isArray(byMenuId) && byMenuId.length) return renderMpCards(byMenuId);
+      if (defKey && Array.isArray(mpMap[defKey])) return renderMpCards(mpMap[defKey]);
+      if (defKey && Array.isArray(DEFAULT_MENU_PROMOS_FE[defKey])) return renderMpCards(DEFAULT_MENU_PROMOS_FE[defKey]);
+      return '';
+    }
     function navHTML() {
       const cL = c => '#/shop/' + encodeURIComponent(c), g = (S.cats[0] && S.cats[0].n) || '916 Gold Jewellery', sv = (S.cats[1] && S.cats[1].n) || '92.5 Sterling Silver', mg = (S.cats[2] && S.cats[2].n) || MCAT, cu2 = S.cats[3] ? S.cats[3].n : 'Customized Jewellery';
       /* a menu entry opens a keyword search once matching products exist; until then it opens that section's listing */
       const has = k => S.products.some(p => [p.name, p.coll, p.cat, p.desc].join(' ').toLowerCase().includes(k));
       const tl = (c, k) => has(k) ? '#/shop/q:' + encodeURIComponent(k) : cL(c);
       const grp = (c, h, k, it) => `<div>${it ? `<h4>${esc(h)}</h4>${it.map(x => gi(tl(c, x[2]), x[1], x[0])).join('')}` : `<h4><a class=mh href="${tl(c, k)}">${esc(h)}</a></h4>`}</div>`;
-      const dd = (h, label, inner, cls, tgt, ico) => `<li class="dd${cls ? ' ' + cls : ''}"><a href="${h}"${tgt || ''} aria-haspopup=true aria-expanded=false><span class=nav-lbl>${mIco(ico, 15)}<span>${label}</span></span>${CV}</a><div class=mm><div class="mmw gm">${inner}</div></div></li>`;
-      const allM = `<div class="mmc gm c2">${grp('', 'All Jewellery', '', MG.all)}${grp('', 'Gender', '', MG.gen)}</div><div class=mp>${mp(cL(mg), 'images/hero-mugappu.jpg', 'New Collection', mg, '62% 50%')}${mp(cL(sv), 'images/coll-silver.jpg', 'Authorized Dealer', 'Zilara Silver', '50% 38%')}</div>`;
-      const goldM = `<div class="mmc gm">${grp(g, 'Earrings', '', MG.ear)}${grp(g, 'Bangle & Bracelets', '', MG.gBan)}${grp(g, 'Gender', '', MG.gen)}${grp(g, 'Rings', '', MG.gRing)}${grp(g, 'Necklace', '', MG.gNeck)}</div><div class=mp>${mp(cL(g), 'images/coll-gold.jpg', '916 Gold', 'Explore Gold', '50% 35%')}${mp(cL(g), 'images/hero2.jpg', 'Heritage Designs', 'Shop Gold', '70% 50%')}</div>`;
-      const silvM = `<div class="mmc gm">${grp(sv, 'Earrings', '', MG.ear)}${grp(sv, 'Bangle & Bracelets', '', MG.sBan)}${grp(sv, 'Gender', '', MG.gen)}${grp(sv, 'Rings', '', MG.sRing)}${grp(sv, 'Necklace', '', MG.sNeck)}</div><div class=mp>${mp(cL(sv), 'images/coll-silver.jpg', '92.5 Sterling', 'Explore Silver', '50% 38%')}${mp(cL(sv), 'images/cat-silver.jpg', 'Zilara Silver', 'Shop Silver', '50% 40%')}</div>`;
+      const itemImgs = HEADER_CFG.menu_item_images || {};
+      const topMedia = (id, ico) => {
+        const im = id != null ? itemImgs[String(id)] : '';
+        if (im) return `<img src="${esc(im)}" alt="" style="width:18px;height:18px;object-fit:cover;border-radius:4px;flex:none">`;
+        return mIco(ico, 15);
+      };
+      const dd = (h, label, inner, cls, tgt, ico, id) => `<li class="dd${cls ? ' ' + cls : ''}"><a href="${h}"${tgt || ''} aria-haspopup=true aria-expanded=false><span class=nav-lbl>${topMedia(id, ico)}<span>${label}</span></span>${CV}</a><div class=mm><div class="mmw gm">${inner}</div></div></li>`;
+      const mpAll = resolveMenuPromosHtml(null, 'mega_all');
+      const mpGold = resolveMenuPromosHtml(null, 'mega_gold');
+      const mpSilv = resolveMenuPromosHtml(null, 'mega_silver');
+      const allM = `<div class="mmc gm c2">${grp('', 'All Jewellery', '', MG.all)}${grp('', 'Gender', '', MG.gen)}</div>${mpAll}`;
+      const goldM = `<div class="mmc gm">${grp(g, 'Earrings', '', MG.ear)}${grp(g, 'Bangle & Bracelets', '', MG.gBan)}${grp(g, 'Gender', '', MG.gen)}${grp(g, 'Rings', '', MG.gRing)}${grp(g, 'Necklace', '', MG.gNeck)}</div>${mpGold}`;
+      const silvM = `<div class="mmc gm">${grp(sv, 'Earrings', '', MG.ear)}${grp(sv, 'Bangle & Bracelets', '', MG.sBan)}${grp(sv, 'Gender', '', MG.gen)}${grp(sv, 'Rings', '', MG.sRing)}${grp(sv, 'Necklace', '', MG.sNeck)}</div>${mpSilv}`;
       const gx = (h, img, t) => `<a class=mi href="${h}"><span class=ico><img src="${img}" alt="" loading=lazy></span><span class=lb>${esc(t)}</span></a>`;
       const pr = (lo, hi) => '#/shop/p:' + lo + '-' + hi;
       const giftM = `<div class="mmc gm c4 gf"><div><h4>Gifts For All</h4>${gi(tl(g, 'gold coin'), '', 'Gold Coins')}${gi(tl(sv, 'silver coin'), '', 'Silver Coins')}${gi(tl(sv, 'article'), '', 'Silver Articles')}${gi('#/contact', '', 'Gift Voucher')}</div><div><h4>Shop by Occasion</h4>${gi(tl(g, 'anniversary'), '', 'Anniversary')}${gi(tl(g, 'birthday'), '', 'Birthday')}${gi(tl(g, 'wedding'), '', 'Wedding')}${gi(tl(g, 'auspicious'), '', 'Auspicious')}${gi(cL(cu2), '', 'Personalized')}</div><div><h4>Shop By Price</h4>${gi(pr(0, 10000), '', '<10K')}${gi(pr(10000, 20000), '', '10-20K')}${gi(pr(20000, 30000), '', '20-30K')}${gi(pr(30000, 50000), '', '30-50K')}${gi(pr(50000, 100000), '', '50K-1L')}${gi(pr(100000, 0), '', '1L & Above')}</div><div><h4>Shop By Recipient</h4>${gi(tl(g, 'male'), '', 'His')}${gi(tl(g, 'female'), '', 'Her')}${gi(tl(g, 'unisex'), '', 'Unisex')}</div></div>`;
-      const megaMap = { mega_all: { href: '#/shop/', inner: allM, cls: '', mmcCls: 'c2', mp: `<div class=mp>${mp(cL(mg), 'images/hero-mugappu.jpg', 'New Collection', mg, '62% 50%')}${mp(cL(sv), 'images/coll-silver.jpg', 'Authorized Dealer', 'Zilara Silver', '50% 38%')}</div>` }, mega_gold: { href: cL(g), inner: goldM, cls: '', mmcCls: '', mp: `<div class=mp>${mp(cL(g), 'images/coll-gold.jpg', '916 Gold', 'Explore Gold', '50% 35%')}${mp(cL(g), 'images/hero2.jpg', 'Heritage Designs', 'Shop Gold', '70% 50%')}</div>` }, mega_silver: { href: cL(sv), inner: silvM, cls: 'sil', mmcCls: '', mp: `<div class=mp>${mp(cL(sv), 'images/coll-silver.jpg', '92.5 Sterling', 'Explore Silver', '50% 38%')}${mp(cL(sv), 'images/cat-silver.jpg', 'Zilara Silver', 'Shop Silver', '50% 40%')}</div>` }, mega_gift: { href: '#/shop/', inner: giftM, cls: 'gift', mmcCls: 'c4 gf', mp: '' } };
+      const megaMap = { mega_all: { href: '#/shop/', inner: allM, cls: '', mmcCls: 'c2' }, mega_gold: { href: cL(g), inner: goldM, cls: '', mmcCls: '' }, mega_silver: { href: cL(sv), inner: silvM, cls: 'sil', mmcCls: '' }, mega_gift: { href: '#/shop/', inner: giftM, cls: 'gift', mmcCls: 'c4 gf' } };
       const nBg = HEADER_CFG.nav_bg && HEADER_CFG.nav_bg.toLowerCase() !== '#580c31' ? `background:${esc(HEADER_CFG.nav_bg)};` : '';
       const nCol = HEADER_CFG.nav_text && HEADER_CFG.nav_text.toLowerCase() !== '#ffffff' ? `color:${esc(HEADER_CFG.nav_text)};` : '';
       const navStyle = nBg ? ` style="${nBg}"` : '';
       const linkStyle = nCol ? ` style="${nCol}"` : '';
+      const clickModeCls = HEADER_CFG.menu_open_mode === 'click' ? ' menu-click' : '';
       const renderMenuSvg = ic => ic && window.SDJ_LUCIDE ? window.SDJ_LUCIDE.renderSvg(ic, { size: 20 }) : '';
       const subLink = (ch, isSub) => {
         const u = esc(normUrl(ch.url, '#/')), t = ch.open_in_new_tab ? ' target=_blank rel=noopener' : '';
+        const customImg = ch && ch.id != null ? itemImgs[String(ch.id)] : '';
+        if (customImg) return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=ico><img src="${esc(customImg)}" alt="" loading=lazy></span><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
         const icSvg = ch.icon ? renderMenuSvg(ch.icon) : '';
         if (icSvg) return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=ico>${icSvg}</span><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
         return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
       };
-      const renderMegaFromDb = (m, mm) => {
+      const renderMegaFromDb = (m, mType, mm) => {
         const cols = m.children.map(grp => {
           const children = Array.isArray(grp.children) ? grp.children : [];
           const hIco = grp.icon ? mIco(grp.icon, 16) + ' ' : '';
@@ -8156,9 +8257,10 @@
           }
           return `<div><h4>${hIco}${esc(grp.label)}</h4>${children.map(ch => subLink(ch, false) + (Array.isArray(ch.children) ? ch.children.map(gch => subLink(gch, true)).join('') : '')).join('')}</div>`;
         }).join('');
-        return `<div class="mmc gm${mm.mmcCls ? ' ' + mm.mmcCls : ''}">${cols}</div>${mm.mp || ''}`;
+        const mpHtml = resolveMenuPromosHtml(m, mType);
+        return `<div class="mmc gm${mm.mmcCls ? ' ' + mm.mmcCls : ''}">${cols}</div>${mpHtml}`;
       };
-      const renderCustomDropdown = (m) => {
+      const renderCustomDropdown = (m, mpHtml) => {
         const cols = new Map();
         (m.children || []).forEach(ch => {
           const grpName = (ch.group_title || '').trim() || (m.label || 'Menu');
@@ -8166,7 +8268,7 @@
           cols.get(grpName).push(ch);
         });
         const colHtml = [...cols.entries()].map(([title, items]) => `<div><h4>${esc(title)}</h4>${items.map(ch => subLink(ch, false) + (Array.isArray(ch.children) ? ch.children.map(gch => subLink(gch, true)).join('') : '')).join('')}</div>`).join('');
-        return `<div class="mmc gm" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${colHtml}</div>`;
+        return `<div class="mmc gm" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${colHtml}</div>${mpHtml || ''}`;
       };
       if (Array.isArray(S.menus) && S.menus.length) {
         const navItems = S.menus.map(m => {
@@ -8177,17 +8279,23 @@
           if (!lbl) return '';
           if (megaMap[mType]) {
             const mm = megaMap[mType];
-            const inner = (Array.isArray(m.children) && m.children.length) ? renderMegaFromDb(m, mm) : mm.inner;
-            return dd(esc(normUrl(m.url || mm.href, '#/')), lbl, inner, mm.cls, tgt, m.icon || '');
+            const inner = (Array.isArray(m.children) && m.children.length) ? renderMegaFromDb(m, mType, mm) : (mm.inner || '');
+            const mpForMega = resolveMenuPromosHtml(m, mType);
+            const finalInner = (Array.isArray(m.children) && m.children.length)
+              ? inner
+              : mm.inner.replace(/<div class=mp>[\s\S]*<\/div>$/, '') + (mpForMega || '');
+            const clsOut = mpForMega ? (mm.cls ? mm.cls + ' has-mp' : 'has-mp') : mm.cls;
+            return dd(esc(normUrl(m.url || mm.href, '#/')), lbl, finalInner, clsOut, tgt, m.icon || '', m.id);
           }
           if (Array.isArray(m.children) && m.children.length) {
-            return dd(url, lbl, renderCustomDropdown(m), 'cust', tgt, m.icon || '');
+            const custMp = resolveMenuPromosHtml(m, null);
+            return dd(url, lbl, renderCustomDropdown(m, custMp), custMp ? 'cust has-mp' : 'cust', tgt, m.icon || '', m.id);
           }
-          return `<li><a href="${url}"${tgt}${linkStyle}><span class=nav-lbl>${mIco(m.icon || '', 15)}<span>${lbl}</span></span></a></li>`;
+          return `<li><a href="${url}"${tgt}${linkStyle}><span class=nav-lbl>${topMedia(m.id, m.icon || '')}<span>${lbl}</span></span></a></li>`;
         }).join('');
-        if (navItems.trim()) return `<div class="nav navwrap"${navStyle}><div class=wrap><ul>${navItems}</ul></div></div>`;
+        if (navItems.trim()) return `<div class="nav navwrap${clickModeCls}" data-menu-mode="${HEADER_CFG.menu_open_mode === 'click' ? 'click' : 'hover'}"${navStyle}><div class=wrap><ul>${navItems}</ul></div></div>`;
       }
-      return `<div class="nav navwrap"${navStyle}><div class=wrap><ul>
+      return `<div class="nav navwrap${clickModeCls}" data-menu-mode="${HEADER_CFG.menu_open_mode === 'click' ? 'click' : 'hover'}"${navStyle}><div class=wrap><ul>
 <li><a href="#/">Home</a></li>
 <li><a href="#/about">About Us</a></li>
 ${dd('#/shop/', 'All Jewellery', allM)}
@@ -8198,12 +8306,28 @@ ${dd(cL(sv), 'Silver', silvM, 'sil')}
 ${dd('#/shop/', 'Gift Store', giftM, 'gift')}
 <li><a href="#/contact">Contact Us</a></li>
 </ul></div></div>`}
-    /* dropdown behaviour: tap/click toggles on touch & mobile, hover opens on desktop & tablet */
+    /* dropdown behaviour: controlled by admin menu_open_mode (hover vs click) cleanly across desktop, tablet & mobile */
     addEventListener('click', e => {
       const a = e.target.closest('.nav li.dd>a');
-      if (a) { if ((!matchMedia('(any-hover:hover)').matches && matchMedia('(hover:none)').matches) || innerWidth <= 760) { e.preventDefault(); const li = a.parentNode, o = !li.classList.contains('open'); document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild.setAttribute('aria-expanded', 'false') }); if (o) { li.classList.add('open'); a.setAttribute('aria-expanded', 'true') } } return }
-      if (e.target.closest('.mm a') || e.target.closest('.nav>div>ul>li:not(.dd)>a')) { document.querySelectorAll('.nav li.dd.open').forEach(x => x.classList.remove('open')); const nw = $('.navwrap'); if (nw && innerWidth <= 760) nw.classList.remove('open'); return }
-      if (!e.target.closest('.nav')) { document.querySelectorAll('.nav li.dd.open').forEach(x => x.classList.remove('open')) }
+      const isClickMode = HEADER_CFG.menu_open_mode === 'click';
+      if (a) {
+        if (isClickMode || (!matchMedia('(any-hover:hover)').matches && matchMedia('(hover:none)').matches) || innerWidth <= 760) {
+          e.preventDefault();
+          const li = a.parentNode, o = !li.classList.contains('open');
+          document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
+          if (o) { li.classList.add('open'); a.setAttribute('aria-expanded', 'true'); }
+        }
+        return;
+      }
+      if (e.target.closest('.mm a') || e.target.closest('.nav>div>ul>li:not(.dd)>a')) {
+        document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
+        const nw = $('.navwrap');
+        if (nw && innerWidth <= 760) nw.classList.remove('open');
+        return;
+      }
+      if (!e.target.closest('.nav')) {
+        document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
+      }
     });
     function marqueeBar() {
       if (HEADER_CFG.marquee_enabled === false) return '';
@@ -8251,7 +8375,7 @@ ${navHTML()}</header>`
       const contactCol = FOOTER_CFG.show_contact !== false ? `<div><h4>Visit Us</h4><p class=addr>${esc(AD)}</p>${fPhs.map(p => `<a href="tel:${esc(p.dial)}" data-tel-display="${esc(p.display)}" title="Click to call ${esc(p.display)}">${esc(p.display)}</a>`).join('')}<a href="mailto:${esc(EM)}">${esc(EM)}</a></div>` : '';
       return `<footer data-cms-sec=footer_main${fStyle}><div class=wrap><div><img data-cms-img=footer_logo src="${esc(fLogo)}" alt="${esc(fLogoCm.alt)}"><p>${cmsTxt('footer_tagline', esc(FOOTER_CFG.tagline))}</p>${socLinks.length ? `<div class=fsoc>${socLinks.map(x => `<a class=fsoc-a href="${esc(x.url)}" target=_blank rel=noopener aria-label="${esc(x.name)}" title="${esc(x.name)}">${x.icon}</a>`).join('')}</div>` : ''}</div><div><h4>Shop</h4>${S.cats.map(c => `<a href="#/shop/${encodeURIComponent(c.n)}">${esc(c.n)}</a>`).join('')}</div><div><h4>Company</h4><a href="#/about">About Us</a><a href="#/contact">Contact</a><a href="#/shop/">All Products</a>${(S.pages || []).slice(0, 4).map(pg => `<a href="#/page/${encodeURIComponent(pg.slug)}">${esc(pg.title)}</a>`).join('')}</div>${contactCol}${extraSecs}</div><div class=cp>${cmsTxt('footer_copyright', esc(FOOTER_CFG.copyright))}</div></footer>`
     }
-    const card = (p, inn) => { const out = (p.stock_qty !== undefined && p.stock_qty <= 0); const fb = prodFallback(p); const img0Ov = cmsImg('product_feat_' + (p.db_id || p.id), (p.imgs && p.imgs[0]) || fb, p.name); const img0 = img0Ov.src || fb; const img1 = (p.imgs && p.imgs[1]) || ''; return `<div class="pc rev${inn ? ' in' : ''}"><a href="#/p/${p.id}"><div class=ph>${out ? '<span class=tag>Out of Stock</span>' : (p.feat ? '<span class=tag>Bestseller</span>' : '')}<img data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(img0)}" alt="${esc(img0Ov.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>${img1 ? `<img src="${esc(img1)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>` : ''}</div></a><button class="heart${wish.includes(p.id) ? ' on' : ''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp > +p.price && +p.price > 0 ? ` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>` : ''}</div><div class=cb><button class=btn type=button ${out ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''} onclick="ac('${p.id}')">${out ? 'Out of Stock' : 'Add to Cart'}</button><button class="btn d" type=button ${out ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>` };
+    const card = (p, inn) => { const out = (p.stock_qty !== undefined && p.stock_qty <= 0); const fb = prodFallback(p); const img0Ov = cmsImg('product_feat_' + (p.db_id || p.id), (p.imgs && p.imgs[0]) || fb, p.name); const img0 = img0Ov.src || fb; const img1 = (p.imgs && p.imgs[1]) || ''; return `<div class="pc rev${inn ? ' in' : ''}"><a href="#/p/${p.id}"><div class=ph>${out ? '<span class=tag>Out of Stock</span>' : (p.feat ? '<span class=tag>Bestseller</span>' : '')}<img data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(img0)}" alt="${esc(img0Ov.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>${img1 ? `<img src="${esc(img1)}" onerror="this.onerror=null;this.src='${esc(fb)}'" loading=lazy>` : ''}</div></a><button class="heart${wish.includes(p.id) ? ' on' : ''}" data-id="${p.id}" type=button aria-label="Wishlist" aria-pressed="${wish.includes(p.id)}" onclick="tw('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden=true><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg><i class="sp s1"></i><i class="sp s2"></i></button><button class=cz type=button aria-label="Zoom image" title="Zoom" onclick="zc('${p.id}',this)"><svg viewBox="0 0 24 24" aria-hidden=true><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg></button><div class=in><small>${esc(p.cat)}</small><h3 data-fit=11>${esc(p.name)}</h3><div class=pr>${prc(p)}${+p.mrp > +p.price && +p.price > 0 ? ` <s style="font-size:13px;color:var(--mut);margin-left:4px">${inr(p.mrp)}</s>` : ''}</div><div class=cb><button class=btn type=button ${out ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''} onclick="ac('${p.id}')">${out ? 'Out of Stock' : 'Add to Cart'}</button><button class="btn d" type=button ${out ? 'disabled style="opacity:.5;cursor:not-allowed"' : ''} onclick="bn('${p.id}')">Buy It Now</button></div></div></div>` };
     function paintBadges() { [['#wcnt', wish.length], ['#bcnt', cart.length]].forEach(([q, n]) => { const b = $(q); if (!b) return; const ch = b.textContent != String(n); b.textContent = n; b.hidden = !n; if (ch && n) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump') } }) }
     function tw(id) {
       const on = !wish.includes(id); wish = on ? [...wish, id] : wish.filter(x => x != id); sv();
@@ -8294,8 +8418,8 @@ ${navHTML()}</header>`
       };
       return (on('hero') ? `<section class=hero data-cms-sec=home_hero style="padding:0"><div id=hs>${S.banners.map((b, i) => { const hc = getBtnCfg('home_hero_' + (i + 1), b.l || '#/shop/'); const hCm = cmsImg('home_hero_' + (i + 1), b.i, b.h || b.t || ''); const mobSrc = hCm.mob || b.m || ('images/hero-mobile' + (i ? i + 1 : '') + '.jpg'); return `<div class="sl${i ? '' : ' on'} m1"><img class="bg dsk" data-cms-img="home_hero_${i + 1}" src="${esc(hCm.desk || hCm.src)}" alt="${esc(hCm.alt)}"><img class="bg mob" src="${esc(mobSrc)}" alt="${esc(hCm.alt)}"><div class=tx><span class=eyebrow>${esc(b.t)}</span><h1>${esc(b.h)}</h1><p>${esc(b.s)}</p>${hc.enabled ? `<div class=bt><a class=btn ${hc.attrs}>${esc(b.b)}</a></div>` : ''}</div></div>`; }).join('')}</div><i class=sk style="left:6%;top:22%"></i><i class=sk style="left:44%;top:64%;animation-delay:1.3s"></i><i class=sk style="left:30%;top:14%;animation-delay:2.1s"></i><div class=cnt><b id=cn>01</b><span></span>0${S.banners.length}</div><div class=dots>${S.banners.map((_, i) => `<i class="${i ? '' : 'on'}" data-i=${i}></i>`).join('')}</div></section>` : '')
         + (on('trust') ? trustHTML() : '')
-        + (on('categories') ? `<section data-cms-sec=home_categories><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_categories_eyebrow', 'Shop by Category')}</span><h2>${cmsTxt('home_categories_heading', 'Explore Our Collections')}</h2></div><div class="grid cats">${S.cats.map(c => { const cCm = cmsImg('category_' + c.id, c.img, c.n); return `<a class="cat rev" href="#/shop/${encodeURIComponent(c.n)}"><img data-cms-img="category_${c.id}" src="${esc(cCm.src)}" alt="${esc(cCm.alt)}"><div><h3 data-fit=10>${esc(c.n)}</h3><span data-fit=9>${esc(c.d)}</span></div></a>` }).join('')}</div></div></section>` : '')
-        + (Array.isArray(S.curated_collections) && S.curated_collections.length ? `<section class=cr data-cms-sec=home_curated><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_curated_eyebrow', 'Curated Jewellery')}</span><h2>${cmsTxt('home_curated_heading', 'Signature Collections')}</h2></div><div class="grid cats">${S.curated_collections.slice(0, 4).map(c => { const clCm = cmsImg('collection_cover_' + c.id, c.cover_image, c.name); return `<a class="cat rev" href="#/collection/${encodeURIComponent(c.slug)}"><img data-cms-img="collection_cover_${c.id}" src="${esc(clCm.src)}" alt="${esc(clCm.alt)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>` }).join('')}</div>${(() => { const bc = getBtnCfg('home_collections_all', '#/collections'); return bc.enabled ? `<p style="text-align:center;margin-top:26px"><a class="btn o2" ${bc.attrs}>Browse All Collections</a></p>` : '' })()}</div></section>` : '')
+        + (on('categories') ? `<section data-cms-sec=home_categories><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_categories_eyebrow', 'Shop by Category')}</span><h2>${cmsTxt('home_categories_heading', 'Explore Our Collections')}</h2></div><div class="grid cats">${S.cats.map(c => { const cCm = cmsImg('category_' + c.id, c.img, c.n); return `<a class="cat rev" href="#/shop/${encodeURIComponent(c.n)}"><img data-cms-img="category_${c.id}" src="${esc(cCm.src)}" alt="${esc(cCm.alt)}"><div><h3>${esc(c.n)}</h3><span data-fit=9>${esc(c.d)}</span></div></a>` }).join('')}</div></div></section>` : '')
+        + (Array.isArray(S.curated_collections) && S.curated_collections.length ? `<section class=cr data-cms-sec=home_curated><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_curated_eyebrow', 'Curated Jewellery')}</span><h2>${cmsTxt('home_curated_heading', 'Signature Collections')}</h2></div><div class="grid cats">${S.curated_collections.slice(0, 4).map(c => { const clCm = cmsImg('collection_cover_' + c.id, c.cover_image, c.name); return `<a class="cat rev" href="#/collection/${encodeURIComponent(c.slug)}"><img data-cms-img="collection_cover_${c.id}" src="${esc(clCm.src)}" alt="${esc(clCm.alt)}"><div><h3>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>` }).join('')}</div>${(() => { const bc = getBtnCfg('home_collections_all', '#/collections'); return bc.enabled ? `<p style="text-align:center;margin-top:26px"><a class="btn o2" ${bc.attrs}>Browse All Collections</a></p>` : '' })()}</div></section>` : '')
         + (on('bestsellers') ? `<section class=peach data-cms-sec=home_bestsellers><div class=wrap><div class=head><span class=eyebrow>${cmsTxt('home_bestsellers_eyebrow', 'Our Bestsellers')}</span><h2>${cmsTxt('home_bestsellers_heading', 'Most Loved Jewellery')}</h2></div><div class=grid>${f.map(p => card(p)).join('')}</div>${(() => { const ba = getBtnCfg('home_bestsellers_all', '#/shop/'); return ba.enabled ? `<p style="text-align:center;margin-top:30px"><a class="btn d" ${ba.attrs}>View All Jewellery</a></p>` : '' })()}</div></section>` : '')
         + (on('about_dark') && on('heritage') ? `<section class="dark mc" data-cms-sec=home_about_dark><div class="wrap mc1"><div class="l rev"><span class=eyebrow>${cmsTxt('home_about_eyebrow', 'About Shree Devi Jewellers')}</span><h2>${cmsTxt('home_about_heading', 'Celebrate Life’s<br>Precious Moments')}</h2><p>${cmsTxt('home_about_p1', esc(S.about.split('\n\n')[0]))}</p>${(() => { const bs = getBtnCfg('home_about_story', '#/about'); return bs.enabled ? `<a class=lk ${bs.attrs}>Our Story <b>→</b></a>` : '' })()}</div><div class=mcs>${storyCards.map((c, idx) => { const scCm = cmsImg('home_story_card_' + (idx + 1), c[0], c[1]); return scCm.hidden ? '' : `<a class="mci rev" href="#/shop/"><img data-cms-img="home_story_card_${idx + 1}" src="${esc(scCm.src)}" alt="${esc(scCm.alt)}"><span><b>${esc(c[1])}</b><small>${esc(c[2])}</small></span></a>` }).join('')}</div></div></section>` : '')
         + (on('story_split') && on('split_feature') ? `<section class=cr data-cms-sec=home_story_split><div class="wrap mc2"><a class="big rev" href="#/contact">${spBig.hidden ? '' : `<img data-cms-img=home_split_big src="${esc(spBig.src)}" alt="${esc(spBig.alt)}">`}<div><span class=eyebrow>${cmsTxt('home_story_eyebrow', 'Since 2003')}</span><h3>${cmsTxt('home_story_heading', 'Fresh Styles,<br>Same Timeless Beauty')}</h3></div></a><div class="mid rev"><span class=eyebrow>${cmsTxt('home_story_sub_eyebrow', 'Unmatched Experience')}</span><h2>${cmsTxt('home_story_sub_heading', 'Where Every Piece Is a Masterpiece')}</h2><p>${cmsTxt('home_story_p2', esc(S.about.split('\n\n')[1] || ''))}</p>${(() => { const bv = getBtnCfg('home_visit_store', '#/contact'); return bv.enabled ? `<a class="btn d" ${bv.attrs}>Visit Our Store</a>` : '' })()}</div><div class=sd>${(() => { const gT = getBtnCfg('home_gold_tile', '#/shop/' + encodeURIComponent((S.cats[0] && S.cats[0].n) || '')); const sT = getBtnCfg('home_silver_tile', '#/shop/' + encodeURIComponent((S.cats[1] && S.cats[1].n) || '')); return `${gT.enabled ? `<a class="rev" ${gT.attrs}>${spGold.hidden ? '' : `<img data-cms-img=home_split_gold_tile src="${esc(spGold.src)}" alt="${esc(spGold.alt)}">`}<span>${cmsTxt('home_gold_tile_label', '916 Gold')}</span></a>` : ''}${sT.enabled ? `<a class="rev" ${sT.attrs}>${spSil.hidden ? '' : `<img data-cms-img=home_split_silver_tile src="${esc(spSil.src)}" alt="${esc(spSil.alt)}">`}<span>${cmsTxt('home_silver_tile_label', '92.5 Silver')}</span></a>` : ''}`; })()}</div></div></section>` : '')
@@ -8396,8 +8520,10 @@ ${navHTML()}</header>`
       const sealsHtml = sealsPlg ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;font-size:12px">${[sealsPlg.config?.badge_1, sealsPlg.config?.badge_2, sealsPlg.config?.badge_3].filter(Boolean).map(t => `<span style="padding:5px 10px;border:1px solid #c8963e88;background:#fbf4ea;color:#3b0021;border-radius:4px;font-weight:600">✦ ${esc(t)}</span>`).join('')}</div>` : '';
       return `<div class=pi><span class=eyebrow>${eb}</span><h1>${esc(p.name)}</h1><div class=pr>${bl ? '' : (dispPr > 0 ? inr(dispPr) : 'Enquire')}${+p.mrp > dispPr && dispPr > 0 ? ` <s style="font-size:16px;color:var(--mut);margin-left:8px">${inr(p.mrp)}</s>` : ''}</div>${varHtml}<div id=p-breakup>${renderPriceBreakup(p, cp)}</div>${sealsHtml}${chips ? `<div class=pchips>${chips.map(c => `<span>${c.replace('&', '&amp;')}</span>`).join('')}</div>` : ''}${ds ? `<p class=pdesc>${esc(ds)}</p>` : ''}<table class=spec>${spec}</table><div class=acts>${acts}</div>${p.id == 'p12' ? extra : ''}</div>`
     }
-    let curP; function prod(id) {
-      const p = S.products.find(x => x.id == id); curP = p; if (!p) return '<section><div class=wrap>Product not found.</div></section>'; const rel = S.products.filter(x => x.id != id && x.cat == p.cat).slice(0, 4); const fb = prodFallback(p); const baseImgs = p.imgs && p.imgs.length ? p.imgs : [fb]; const fCm = cmsImg('product_feat_' + (p.db_id || p.id), baseImgs[0], p.name); const pImgs = [fCm.src || baseImgs[0], ...baseImgs.slice(1)];
+    let curP, curPImgs = []; const galIdxByProd = {};
+    function prod(id) {
+      const p = S.products.find(x => x.id == id); curP = p; if (!p) return '<section><div class=wrap>Product not found.</div></section>'; const rel = S.products.filter(x => x.id != id && x.cat == p.cat).slice(0, 4); const fb = prodFallback(p); const baseImgs = p.imgs && p.imgs.length ? p.imgs : [fb]; const fCm = cmsImg('product_feat_' + (p.db_id || p.id), baseImgs[0], p.name); const pImgs = [fCm.src || baseImgs[0], ...baseImgs.slice(1)]; curPImgs = pImgs;
+      let initIdx = Number(galIdxByProd[p.id] ?? 0); if (!Number.isInteger(initIdx) || initIdx < 0 || initIdx >= pImgs.length) initIdx = 0; galIdxByProd[p.id] = initIdx;
       const rvPlg = getActivePlugin('recently-viewed-jewellery'); let rvHtml = '';
       if (rvPlg) {
         try {
@@ -8408,11 +8534,26 @@ ${navHTML()}</header>`
           if (rvProds.length) rvHtml = `<section><div class=wrap><div class=head><h2>${esc(rvPlg.config?.heading || 'Recently Viewed Jewellery')}</h2></div><div class=grid>${rvProds.map(x => card(x, 1)).join('')}</div></div></section>`;
         } catch (_) { }
       }
-      return `<section data-cms-sec=product_detail><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name ? ' / ' + esc(p.name) : ''}</p><div class="pd ${kind(p) == 'silver' ? 'sv' : kind(p) == 'mug' ? 'mg' : ''}"><div class=gal><div class=th>${pImgs.map((m, i) => `<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i ? '' : 'on'}" onclick="sw(this)">`).join('')}</div><div class=main id=mn onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat ? '<span class=tag>Bestseller</span>' : ''}<img id=mi data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(pImgs[0])}" alt="${esc(fCm.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'"><div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
+      return `<section data-cms-sec=product_detail><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name ? ' / ' + esc(p.name) : ''}</p><div class="pd ${kind(p) == 'silver' ? 'sv' : kind(p) == 'mug' ? 'mg' : ''}"><div class=gal><div class=th>${pImgs.map((m, i) => `<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i === initIdx ? 'on' : ''}" onclick="sw(this)">`).join('')}</div><div class=main id=mn data-i="${initIdx}" onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat ? '<span class=tag>Bestseller</span>' : ''}<img id=mi data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(pImgs[initIdx])}" alt="${esc(fCm.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'">${pImgs.length > 1 ? `<button type=button class="gal-nav l" aria-label="Previous product image" onclick="event.stopPropagation();stepGal(-1)">&#8249;</button><button type=button class="gal-nav r" aria-label="Next product image" onclick="event.stopPropagation();stepGal(1)">&#8250;</button>` : ''}<div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
 ${pinfo(p)}</div></div></section>
 <section class=peach><div class=wrap><div class=head><h2>You May Also Like</h2></div><div class=grid>${rel.map(p => card(p)).join('')}</div></div></section>${rvHtml}`
     }
-    const sw = e => { $('#mi').src = e.src; $('#mn').dataset.i = [...e.parentNode.children].indexOf(e); e.parentNode.querySelectorAll('img').forEach(i => i.classList.toggle('on', i == e)) };
+    const setGalIdx = idx => {
+      const imgs = (curPImgs && curPImgs.length) ? curPImgs : (curP && curP.imgs ? curP.imgs : []);
+      if (!imgs.length) return;
+      const n = ((Number(idx) || 0) % imgs.length + imgs.length) % imgs.length;
+      if (curP) galIdxByProd[curP.id] = n;
+      const mn = $('#mn'), mi = $('#mi');
+      if (mn) mn.dataset.i = n;
+      if (mi) mi.src = imgs[n];
+      document.querySelectorAll('.th img').forEach((imgEl, k) => imgEl.classList.toggle('on', k === n));
+    };
+    const sw = e => { setGalIdx([...e.parentNode.children].indexOf(e)); };
+    const stepGal = d => {
+      const mn = $('#mn');
+      const cur = mn ? Number(mn.dataset.i || 0) : (curP ? Number(galIdxByProd[curP.id] || 0) : 0);
+      setGalIdx(cur + d);
+    };
     const lens = (e, m, touch) => { const r0 = m.getBoundingClientRect(), r = { left: r0.left + m.clientLeft, top: r0.top + m.clientTop, width: m.clientWidth, height: m.clientHeight }, im = $('#mi'), l = $('#ln'), x = Math.min(r.width, Math.max(0, e.clientX - r.left)), y = Math.min(r.height, Math.max(0, e.clientY - r.top)), w = (l.offsetWidth || 150) / 2, nw = im.naturalWidth || r.width, nh = im.naturalHeight || r.height, k = Math.max(r.width / nw, r.height / nh), dw = nw * k, dh = nh * k, ox = (r.width - dw) / 2, oy = (r.height - dh) / 2; let z = Math.min(2.4, Math.max(1.8, nw / r.width * 1.6)); if (touch) z *= 1.25; let lx = x - w, ly = y - w; if (touch) { lx = Math.min(r.width - 2 * w, Math.max(0, x - w)); ly = y - 2 * w - 28; if (ly < 0) ly = y + 34; ly = Math.max(0, Math.min(r.height - 2 * w, ly)) } l.style.opacity = 1; l.style.left = lx + 'px'; l.style.top = ly + 'px'; l.style.backgroundImage = `url("${im.src}")`; l.style.backgroundSize = dw * z + 'px ' + dh * z + 'px'; l.style.backgroundPosition = `${w - (x - ox) * z}px ${w - (y - oy) * z}px` };
     const mlens = (e, m) => { if (Date.now() - (window.zTouch || 0) < 700) return; lens(e, m) };
     /* touch: press & hold on the photo to magnify (follows the finger exactly); swipe = normal page scroll; quick tap opens the viewer */
@@ -8422,7 +8563,7 @@ ${pinfo(p)}</div></div></section>
       const tp = e => { for (const t of e.touches) if (t.identifier === id) return t; return null };
       const show = () => { if (!box) return; act = true; window.zSup = Date.now(); box.classList.add('zm'); lens({ clientX: cx, clientY: cy }, box, true) };
       const end = () => { clearTimeout(tmr); if (act) { const l = $('#ln'); if (l) l.style.opacity = 0; if (box) box.classList.remove('zm'); window.zSup = Date.now() } window.zTouch = Date.now(); act = false; box = null; id = null };
-      document.addEventListener('touchstart', e => { const m = e.target.closest && e.target.closest('#mn'); if (!m || e.touches.length != 1 || e.target.closest('.zbt')) { if (box) end(); return } end(); box = m; const t = e.touches[0]; id = t.identifier; sx = cx = t.clientX; sy = cy = t.clientY; if (m.classList.contains('zmode')) show(); else tmr = setTimeout(show, HOLD) }, { passive: true });
+      document.addEventListener('touchstart', e => { const m = e.target.closest && e.target.closest('#mn'); if (!m || e.touches.length != 1 || e.target.closest('.zbt,.gal-nav')) { if (box) end(); return } end(); box = m; const t = e.touches[0]; id = t.identifier; sx = cx = t.clientX; sy = cy = t.clientY; if (m.classList.contains('zmode')) show(); else tmr = setTimeout(show, HOLD) }, { passive: true });
       document.addEventListener('touchmove', e => {
         if (!box) return; const t = tp(e); if (!t) return; cx = t.clientX; cy = t.clientY;
         if (!act) { const dx = Math.abs(cx - sx), dy = Math.abs(cy - sy); if (Math.hypot(dx, dy) <= SLOP) return; clearTimeout(tmr); if (dx > dy * 1.2) show(); else { box = null; id = null; return } }
@@ -8432,11 +8573,45 @@ ${pinfo(p)}</div></div></section>
       document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('#mn') && (Date.now() - (window.zTouch || 0) < 1500 || matchMedia('(pointer:coarse)').matches)) e.preventDefault() })
     })();
     let L = { i: 0, z: 1, x: 0, y: 0 };
-    function zc(id) { const p = S.products.find(x => x.id == id); if (!p || !p.imgs || !p.imgs.length) return; curP = p; lb(0) }
-    function lb(i) { L = { i, z: 1, x: 0, y: 0 }; let d = $('#lbx'); if (!d) { d = document.createElement('div'); d.id = 'lbx'; document.body.appendChild(d) } const im = curP.imgs; d.innerHTML = `<div class=lbf><button class=lx onclick="lc()">×</button><div class=lt><small>Shree Devi Jewellers</small><b>${esc(curP.name)}</b></div><div class=lst><img id=li draggable=false></div>${im.length > 1 ? `<button class="ar l" onclick="ln_(-1)">‹</button><button class="ar r" onclick="ln_(1)">›</button>` : ''}<div class=lc><button onclick="lz(-.5)">−</button><span id=lzv>100%</span><button onclick="lz(.5)">+</button><button onclick="L.z=1;L.x=L.y=0;lr()">Reset</button></div><div class=lth>${im.map((m, k) => `<img src="${esc(m)}" onclick="L.i=${k};L.z=1;L.x=L.y=0;lr()">`).join('')}</div></div>`; d.className = 'on'; document.body.style.overflow = 'hidden'; const st = $('.lst', d); let dr = null; const ptr = new Map(); let pd0 = 0, pz0 = 1; const dist = () => { const [a, b] = [...ptr.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }; st.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY]); st.setPointerCapture(e.pointerId); if (ptr.size == 2) { pd0 = dist() || 1; pz0 = L.z; dr = null } else dr = [e.clientX - L.x, e.clientY - L.y] }; st.onpointermove = e => { if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size == 2) { L.z = Math.min(4, Math.max(1, pz0 * dist() / pd0)); if (L.z == 1) L.x = L.y = 0; lr() } else if (dr && L.z > 1) { L.x = e.clientX - dr[0]; L.y = e.clientY - dr[1]; lr() } }; const pup = e => { ptr.delete(e.pointerId); dr = null; if (ptr.size == 1) { const [p] = [...ptr.values()]; dr = [p[0] - L.x, p[1] - L.y] } }; st.onpointerup = pup; st.onpointercancel = pup; st.onwheel = e => { e.preventDefault(); lz(e.deltaY < 0 ? .4 : -.4) }; st.ondblclick = () => { L.z = L.z > 1 ? 1 : 2.5; L.x = L.y = 0; lr() }; d.onclick = e => { if (e.target == d) lc() }; lr() }
-    function lr() { const i = $('#li'); i.src = curP.imgs[L.i]; i.style.transform = `translate(${L.x}px,${L.y}px) scale(${L.z})`; i.style.cursor = L.z > 1 ? 'grab' : 'zoom-in'; $('#lzv').textContent = Math.round(L.z * 100) + '%'; document.querySelectorAll('.lth img').forEach((t, k) => t.classList.toggle('on', k == L.i)) }
+    function zc(id, btnEl) {
+      const p = S.products.find(x => x.id == id); if (!p || !p.imgs || !p.imgs.length) return;
+      curP = p;
+      const fb = prodFallback(p);
+      const baseImgs = p.imgs && p.imgs.length ? p.imgs : [fb];
+      const fCm = cmsImg('product_feat_' + (p.db_id || p.id), baseImgs[0], p.name);
+      curPImgs = [fCm.src || baseImgs[0], ...baseImgs.slice(1)];
+      let startIdx = 0;
+      const pc = btnEl && btnEl.closest ? btnEl.closest('.pc') : null;
+      if (pc && curPImgs.length > 1 && pc.matches(':hover')) startIdx = 1;
+      lb(startIdx);
+    }
+    function lb(i) {
+      const im = (curPImgs && curPImgs.length && curP && curP.id === ($('#mi')?.dataset?.pid || curP.id)) ? curPImgs : (curP && curP.imgs ? curP.imgs : []);
+      if (!im.length) return;
+      curPImgs = im;
+      const safeIdx = ((Number(i) || 0) % im.length + im.length) % im.length;
+      L = { i: safeIdx, z: 1, x: 0, y: 0 };
+      let d = $('#lbx'); if (!d) { d = document.createElement('div'); d.id = 'lbx'; document.body.appendChild(d) }
+      d.innerHTML = `<div class=lbf><button class=lx onclick="lc()">×</button><div class=lt><small>Shree Devi Jewellers</small><b>${esc(curP.name)}</b></div><div class=lst><img id=li draggable=false></div>${im.length > 1 ? `<button class="ar l" onclick="ln_(-1)">‹</button><button class="ar r" onclick="ln_(1)">›</button>` : ''}<div class=lc><button onclick="lz(-.5)">−</button><span id=lzv>100%</span><button onclick="lz(.5)">+</button><button onclick="L.z=1;L.x=L.y=0;lr()">Reset</button></div><div class=lth>${im.map((m, k) => `<img src="${esc(m)}" onclick="L.i=${k};L.z=1;L.x=L.y=0;lr()">`).join('')}</div></div>`; d.className = 'on'; document.body.style.overflow = 'hidden'; const st = $('.lst', d); let dr = null; const ptr = new Map(); let pd0 = 0, pz0 = 1; const dist = () => { const [a, b] = [...ptr.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }; st.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY]); st.setPointerCapture(e.pointerId); if (ptr.size == 2) { pd0 = dist() || 1; pz0 = L.z; dr = null } else dr = [e.clientX - L.x, e.clientY - L.y] }; st.onpointermove = e => { if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ptr.size == 2) { L.z = Math.min(4, Math.max(1, pz0 * dist() / pd0)); if (L.z == 1) L.x = L.y = 0; lr() } else if (dr && L.z > 1) { L.x = e.clientX - dr[0]; L.y = e.clientY - dr[1]; lr() } }; const pup = e => { ptr.delete(e.pointerId); dr = null; if (ptr.size == 1) { const [p] = [...ptr.values()]; dr = [p[0] - L.x, p[1] - L.y] } }; st.onpointerup = pup; st.onpointercancel = pup; st.onwheel = e => { e.preventDefault(); lz(e.deltaY < 0 ? .4 : -.4) }; st.ondblclick = () => { L.z = L.z > 1 ? 1 : 2.5; L.x = L.y = 0; lr() }; d.onclick = e => { if (e.target == d) lc() }; lr()
+    }
+    function lr() {
+      const imgs = (curPImgs && curPImgs.length) ? curPImgs : (curP && curP.imgs ? curP.imgs : []);
+      if (!imgs.length) return;
+      const i = $('#li');
+      i.src = imgs[L.i];
+      i.style.transform = `translate(${L.x}px,${L.y}px) scale(${L.z})`;
+      i.style.cursor = L.z > 1 ? 'grab' : 'zoom-in';
+      $('#lzv').textContent = Math.round(L.z * 100) + '%';
+      document.querySelectorAll('.lth img').forEach((t, k) => t.classList.toggle('on', k == L.i));
+      setGalIdx(L.i);
+    }
     function lz(d) { L.z = Math.min(4, Math.max(1, L.z + d)); if (L.z == 1) L.x = L.y = 0; lr() }
-    function ln_(d) { L.i = (L.i + d + curP.imgs.length) % curP.imgs.length; L.z = 1; L.x = L.y = 0; lr() }
+    function ln_(d) {
+      const imgs = (curPImgs && curPImgs.length) ? curPImgs : (curP && curP.imgs ? curP.imgs : []);
+      if (!imgs.length) return;
+      L.i = (L.i + d + imgs.length) % imgs.length;
+      L.z = 1; L.x = L.y = 0; lr();
+    }
     function lc() { const d = $('#lbx'); if (d) { d.className = ''; document.body.style.overflow = '' } }
     addEventListener('keydown', e => { if (!$('#lbx.on')) return; if (e.key == 'Escape') lc(); if (e.key == 'ArrowRight') ln_(1); if (e.key == 'ArrowLeft') ln_(-1) });
     const AB = [{ s: 'Gold', tab: 'Gold', btnKey: 'about_gold', slotKey: 'about_exp_gold', t: '916 Gold Jewellery', b: '916', img: 'images/about-gold.jpg', pos: '50% 55%', ci: 0, url: 'https://perennial-darkgoldenrod-gazelle-17.hostingersite.com/#/shop/916%20Gold%20Jewellery', h: ['916 Purity', 'BIS Hallmarked', 'Traditional &amp; Modern'], p: 'Discover the timeless allure of gold with our exquisite collection. From traditional designs that reflect cultural heritage to modern creations that add a touch of sophistication, our gold jewellery is crafted with unmatched expertise.' },
@@ -8556,12 +8731,12 @@ ${pinfo(p)}</div></div></section>
     let colSearchQ = '';
     function collectionsPage() {
       const cols = (S.curated_collections || []).filter(c => !colSearchQ || (c.name + ' ' + c.description).toLowerCase().includes(colSearchQ.toLowerCase()));
-      return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>Curated Collections</h1></div><section data-cms-sec=collections_grid><div class=wrap><div class=tools><input id=cols-q type=text placeholder="Search curated collections..." value="${esc(colSearchQ)}" oninput="colSearchQ=this.value;filterCollectionsGrid()" style="max-width:380px"><a class="btn o2" href="#/shop/">Browse All Jewellery</a></div><div class="grid cats" id=cols-grid>${cols.length ? cols.map(c => { const cm = cmsImg('collection_cover_' + c.id, c.cover_image, c.name); return `<a class="cat rev in" href="#/collection/${encodeURIComponent(c.slug)}"><img data-cms-img="collection_cover_${c.id}" src="${esc(cm.src)}" alt="${esc(cm.alt)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>` }).join('') : '<p>No matching collections found.</p>'}</div></div></section>`;
+      return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>Curated Collections</h1></div><section data-cms-sec=collections_grid><div class=wrap><div class=tools><input id=cols-q type=text placeholder="Search curated collections..." value="${esc(colSearchQ)}" oninput="colSearchQ=this.value;filterCollectionsGrid()" style="max-width:380px"><a class="btn o2" href="#/shop/">Browse All Jewellery</a></div><div class="grid cats" id=cols-grid>${cols.length ? cols.map(c => { const cm = cmsImg('collection_cover_' + c.id, c.cover_image, c.name); return `<a class="cat rev in" href="#/collection/${encodeURIComponent(c.slug)}"><img data-cms-img="collection_cover_${c.id}" src="${esc(cm.src)}" alt="${esc(cm.alt)}"><div><h3>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>` }).join('') : '<p>No matching collections found.</p>'}</div></div></section>`;
     }
     function filterCollectionsGrid() {
       const g = $('#cols-grid'); if (!g) return;
       const cols = (S.curated_collections || []).filter(c => !colSearchQ || (c.name + ' ' + c.description).toLowerCase().includes(colSearchQ.toLowerCase()));
-      g.innerHTML = cols.length ? cols.map(c => `<a class="cat rev in" href="#/collection/${encodeURIComponent(c.slug)}"><img src="${esc(c.cover_image)}" alt="${esc(c.name)}"><div><h3 data-fit=10>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>`).join('') : '<p>No matching collections found.</p>';
+      g.innerHTML = cols.length ? cols.map(c => `<a class="cat rev in" href="#/collection/${encodeURIComponent(c.slug)}"><img src="${esc(c.cover_image)}" alt="${esc(c.name)}"><div><h3>${esc(c.name)}</h3><span data-fit=9>${c.product_count} Pieces</span></div></a>`).join('') : '<p>No matching collections found.</p>';
       fit();
     }
     let colProdBase = [], colProdQ = '', colProdCat = '';
@@ -8935,7 +9110,7 @@ ${pinfo(p)}</div></div></section>
     /* Disable touch-hold magnifier on mobile only */
     window.addEventListener('touchstart', function (e) {
       if (window.matchMedia('(max-width:768px)').matches &&
-        e.target.closest && e.target.closest('#mn') && !e.target.closest('.zbt')) {
+        e.target.closest && e.target.closest('#mn') && !e.target.closest('.zbt,.gal-nav')) {
         e.stopPropagation();
       }
     }, true);

@@ -4,6 +4,20 @@ const { getPublicRazorpayInfo } = require('./razorpayService');
 const { getStoreSettings, computeProductPricingSync, parseVariants } = require('./pricingService');
 
 const DEFAULT_MARQUEE_TEXT = 'Sales between 10:30 AM and 8:30 PM will be invoiced on the same day. Purchases made after 8:30 PM will be accounted for the next day.';
+const DEFAULT_MENU_PROMOS = {
+  mega_all: [
+    { image: 'images/hero-mugappu.jpg', subtitle: 'New Collection', title: 'Mugappu Chain', url: '#/shop/Mugappu%20Chain', pos: '62% 50%', open_in_new_tab: false },
+    { image: 'images/coll-silver.jpg', subtitle: 'Authorized Dealer', title: 'Zilara Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 38%', open_in_new_tab: false }
+  ],
+  mega_gold: [
+    { image: 'images/coll-gold.jpg', subtitle: '916 Gold', title: 'Explore Gold', url: '#/shop/916%20Gold%20Jewellery', pos: '50% 35%', open_in_new_tab: false },
+    { image: 'images/hero2.jpg', subtitle: 'Heritage Designs', title: 'Shop Gold', url: '#/shop/916%20Gold%20Jewellery', pos: '70% 50%', open_in_new_tab: false }
+  ],
+  mega_silver: [
+    { image: 'images/coll-silver.jpg', subtitle: '92.5 Sterling', title: 'Explore Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 38%', open_in_new_tab: false },
+    { image: 'images/cat-silver.jpg', subtitle: 'Zilara Silver', title: 'Shop Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 40%', open_in_new_tab: false }
+  ]
+};
 const DEFAULT_PRODUCT_DETAIL_VISIBILITY = {
   category: true,
   purity: true,
@@ -74,13 +88,50 @@ function normalizeProductDetailVisibility(raw = {}, categories = []) {
   };
 }
 
+function normalizeMenuPromoList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(x => x && typeof x === 'object')
+    .map(x => ({
+      image: String(x.image || '').trim(),
+      subtitle: String(x.subtitle || '').trim(),
+      title: String(x.title || '').trim(),
+      url: String(x.url || '#/').trim() || '#/',
+      pos: String(x.pos || '').trim(),
+      open_in_new_tab: Boolean(x.open_in_new_tab),
+      is_active: x.is_active !== false
+    }));
+}
+
 function normalizeHeaderConfig(raw = {}) {
   const r = (raw && typeof raw === 'object') ? raw : {};
   const txt = r.marquee_text !== undefined ? String(r.marquee_text || '').trim() : DEFAULT_MARQUEE_TEXT;
+  const rawPromos = (r.menu_promos && typeof r.menu_promos === 'object') ? r.menu_promos : {};
+  const menuPromos = {};
+  for (const [k, defArr] of Object.entries(DEFAULT_MENU_PROMOS)) {
+    menuPromos[k] = rawPromos[k] !== undefined
+      ? normalizeMenuPromoList(rawPromos[k])
+      : defArr.map(d => ({ ...d, is_active: true }));
+  }
+  for (const [k, val] of Object.entries(rawPromos)) {
+    const cleanK = String(k || '').trim();
+    if (!cleanK || DEFAULT_MENU_PROMOS[cleanK]) continue;
+    menuPromos[cleanK] = normalizeMenuPromoList(val);
+  }
+  const rawItemImgs = (r.menu_item_images && typeof r.menu_item_images === 'object') ? r.menu_item_images : {};
+  const menuItemImages = {};
+  for (const [mid, url] of Object.entries(rawItemImgs)) {
+    const cleanId = String(mid || '').trim();
+    const cleanUrl = String(url || '').trim();
+    if (cleanId && cleanUrl) menuItemImages[cleanId] = cleanUrl;
+  }
   return {
     ...r,
     marquee_enabled: r.marquee_enabled !== undefined ? Boolean(r.marquee_enabled) : true,
-    marquee_text: txt || DEFAULT_MARQUEE_TEXT
+    marquee_text: txt || DEFAULT_MARQUEE_TEXT,
+    menu_open_mode: r.menu_open_mode === 'click' ? 'click' : 'hover',
+    menu_promos: menuPromos,
+    menu_item_images: menuItemImages
   };
 }
 
@@ -637,6 +688,7 @@ module.exports = {
   normalizeProductDetailVisibility,
   normalizeHeaderConfig,
   DEFAULT_MARQUEE_TEXT,
+  DEFAULT_MENU_PROMOS,
   DEFAULT_PRODUCT_DETAIL_VISIBILITY,
   sanitizeCustomCss,
   isSilverEntity,

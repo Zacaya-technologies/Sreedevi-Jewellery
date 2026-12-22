@@ -32,6 +32,7 @@ const {
 const {
   getAllWebsiteContent,
   setWebsiteContent,
+  normalizeHeaderConfig,
   normalizeProductDetailVisibility,
   sanitizeCustomCss,
   defaultProductPlaceholder,
@@ -1618,8 +1619,18 @@ router.put('/content', requireRole('super_admin', 'manager', 'editor'), asyncHan
             by_category: mergedByCat
           }, allCats));
         } else if (k === 'header_config' && v && typeof v === 'object') {
-          const prev = (await getAllWebsiteContent()).header_config || {};
-          await setWebsiteContent(k, { ...prev, ...v });
+          const prev = normalizeHeaderConfig((await getAllWebsiteContent()).header_config || {});
+          const merged = {
+            ...prev,
+            ...v,
+            menu_promos: v.menu_promos && typeof v.menu_promos === 'object'
+              ? { ...(prev.menu_promos || {}), ...v.menu_promos }
+              : prev.menu_promos,
+            menu_item_images: v.menu_item_images && typeof v.menu_item_images === 'object'
+              ? { ...(prev.menu_item_images || {}), ...v.menu_item_images }
+              : prev.menu_item_images
+          };
+          await setWebsiteContent(k, normalizeHeaderConfig(merged));
         } else {
           await setWebsiteContent(k, v);
         }
@@ -1794,8 +1805,16 @@ router.post('/menus', requireRole('super_admin', 'manager', 'editor'), asyncHand
   );
 
   const id = Number(info.lastInsertRowid);
+  if (b.menu_image !== undefined) {
+    const prevHc = normalizeHeaderConfig((await getAllWebsiteContent()).header_config || {});
+    const nextImgs = { ...(prevHc.menu_item_images || {}) };
+    const cleanImg = String(b.menu_image || '').trim();
+    if (cleanImg) nextImgs[String(id)] = cleanImg;
+    else delete nextImgs[String(id)];
+    await setWebsiteContent('header_config', normalizeHeaderConfig({ ...prevHc, menu_item_images: nextImgs }));
+  }
   await logActivity({ admin: req.admin, action: 'CREATE_MENU', entityType: 'nav_menu', entityId: id, details: `Added menu "${label}"`, ip: req.ip });
-  res.status(201).json({ menu: await db.get('SELECT * FROM nav_menus WHERE id = ?', id), menus: await getNavMenus() });
+  res.status(201).json({ menu: await db.get('SELECT * FROM nav_menus WHERE id = ?', id), menus: await getNavMenus(), content: await getAllWebsiteContent() });
 }));
 
 router.put('/menus/:id', requireRole('super_admin', 'manager', 'editor'), asyncHandler(async (req, res) => {
@@ -1830,8 +1849,16 @@ router.put('/menus/:id', requireRole('super_admin', 'manager', 'editor'), asyncH
     b.open_in_new_tab !== undefined ? (b.open_in_new_tab ? 1 : 0) : existing.open_in_new_tab,
     id
   );
+  if (b.menu_image !== undefined) {
+    const prevHc = normalizeHeaderConfig((await getAllWebsiteContent()).header_config || {});
+    const nextImgs = { ...(prevHc.menu_item_images || {}) };
+    const cleanImg = String(b.menu_image || '').trim();
+    if (cleanImg) nextImgs[String(id)] = cleanImg;
+    else delete nextImgs[String(id)];
+    await setWebsiteContent('header_config', normalizeHeaderConfig({ ...prevHc, menu_item_images: nextImgs }));
+  }
   await logActivity({ admin: req.admin, action: 'UPDATE_MENU', entityType: 'nav_menu', entityId: id, details: `Updated menu "${label}"`, ip: req.ip });
-  res.json({ menu: await db.get('SELECT * FROM nav_menus WHERE id = ?', id), menus: await getNavMenus() });
+  res.json({ menu: await db.get('SELECT * FROM nav_menus WHERE id = ?', id), menus: await getNavMenus(), content: await getAllWebsiteContent() });
 }));
 
 router.patch('/menus/reorder', requireRole('super_admin', 'manager', 'editor'), asyncHandler(async (req, res) => {
@@ -1850,8 +1877,17 @@ router.delete('/menus/:id', requireRole('super_admin', 'manager'), asyncHandler(
   const existing = await db.get('SELECT * FROM nav_menus WHERE id = ?', id);
   if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
   await db.run('DELETE FROM nav_menus WHERE id = ?', id);
+  const prevHc = normalizeHeaderConfig((await getAllWebsiteContent()).header_config || {});
+  const nextImgs = { ...(prevHc.menu_item_images || {}) };
+  const nextPromos = { ...(prevHc.menu_promos || {}) };
+  let hcDirty = false;
+  if (nextImgs[String(id)] !== undefined) { delete nextImgs[String(id)]; hcDirty = true; }
+  if (nextPromos[`menu_${id}`] !== undefined) { delete nextPromos[`menu_${id}`]; hcDirty = true; }
+  if (hcDirty) {
+    await setWebsiteContent('header_config', normalizeHeaderConfig({ ...prevHc, menu_item_images: nextImgs, menu_promos: nextPromos }));
+  }
   await logActivity({ admin: req.admin, action: 'DELETE_MENU', entityType: 'nav_menu', entityId: id, details: `Deleted menu "${existing.label}"`, ip: req.ip });
-  res.json({ ok: true, menus: await getNavMenus() });
+  res.json({ ok: true, menus: await getNavMenus(), content: await getAllWebsiteContent() });
 }));
 
 // ---- Dynamic Button Link Management ----
