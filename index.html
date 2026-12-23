@@ -6163,6 +6163,14 @@
         pointer-events: auto;
         transform: none
       }
+
+      .nav.menu-click>div>ul>li.dd:hover:not(.open)>a:after {
+        transform: scaleX(0)
+      }
+
+      .nav.menu-click>div>ul>li.dd.open>a:after {
+        transform: scaleX(1)
+      }
     }
 
     .mm .mmw {
@@ -6618,10 +6626,34 @@
       }
     }
 
-    /* gift store & custom dropdown menu */
-    .nav li.dd.gift:not(.has-mp) .mm .mmw,
-    .nav li.dd.cust:not(.has-mp) .mm .mmw {
+    /* gift store & custom dropdown menu (and fallback when menu promo cards are removed) */
+    .nav li.dd:not(.has-mp) .mm .mmw,
+    .nav li.dd:not(.has-mp) .mm .mmw.gm {
       grid-template-columns: minmax(0, 1fr)
+    }
+
+    .back-list-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #fff;
+      border: 1px solid #d9bf9d;
+      color: var(--plum);
+      padding: 6px 14px;
+      border-radius: 3px;
+      font: 500 12.5px/1.2 Jost, sans-serif;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      margin-right: 12px;
+      vertical-align: middle;
+      transition: background-color .2s, color .2s, border-color .2s
+    }
+
+    .back-list-btn:hover {
+      background: var(--plum);
+      border-color: var(--plum);
+      color: var(--gold2)
     }
 
     .mm .mmc.gm .ico img {
@@ -8193,14 +8225,26 @@
         { image: 'images/cat-silver.jpg', subtitle: 'Zilara Silver', title: 'Shop Silver', url: '#/shop/92.5%20Sterling%20Silver', pos: '50% 40%', open_in_new_tab: false, is_active: true }
       ]
     };
+    const normMenuImg = u => {
+      let s = String(u || '').trim();
+      if (!s || /^(?:javascript|vbscript|data:text\/html)/i.test(s)) return '';
+      if (/^data:image\//i.test(s)) return s;
+      s = s.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, '');
+      if (/^https?:\/\//i.test(s)) return s;
+      s = s.replace(/\\/g, '/').replace(/^\.\//, '');
+      s = s.replace(/^\/?public\/(uploads|images|videos|shared)\//i, '/$1/');
+      if (/^uploads\//i.test(s)) s = '/' + s;
+      if (/^\/images\//i.test(s)) s = s.slice(1);
+      return s;
+    };
     const renderMpCards = cards => {
-      const active = (Array.isArray(cards) ? cards : []).filter(c => c && c.is_active !== false && c.image);
+      const active = (Array.isArray(cards) ? cards : []).filter(c => c && c.is_active !== false && normMenuImg(c.image));
       if (!active.length) return '';
       return `<div class=mp>${active.map(c => {
         const u = normUrl(c.url, '#/');
         const t = c.open_in_new_tab ? ' target="_blank" rel="noopener"' : '';
-        const imgSrc = /^(https?:|data:|\/)/.test(c.image) ? c.image : c.image;
-        return `<a href="${esc(u)}"${t}><img src="${esc(imgSrc)}" alt="${esc(c.title || '')}" loading=lazy${c.pos ? ` style="object-position:${esc(c.pos)}"` : ''}><span><small>${esc(c.subtitle || '')}</small>${esc(c.title || '')}</span></a>`;
+        const imgSrc = normMenuImg(c.image);
+        return `<a href="${esc(u)}"${t}><img src="${esc(imgSrc)}" alt="${esc(c.title || '')}" onerror="this.style.display='none'" loading=lazy${c.pos ? ` style="object-position:${esc(c.pos)}"` : ''}><span><small>${esc(c.subtitle || '')}</small>${esc(c.title || '')}</span></a>`;
       }).join('')}</div>`;
     };
     function resolveMenuPromosHtml(menuObj, defKey) {
@@ -8219,8 +8263,8 @@
       const grp = (c, h, k, it) => `<div>${it ? `<h4>${esc(h)}</h4>${it.map(x => gi(tl(c, x[2]), x[1], x[0])).join('')}` : `<h4><a class=mh href="${tl(c, k)}">${esc(h)}</a></h4>`}</div>`;
       const itemImgs = HEADER_CFG.menu_item_images || {};
       const topMedia = (id, ico) => {
-        const im = id != null ? itemImgs[String(id)] : '';
-        if (im) return `<img src="${esc(im)}" alt="" style="width:18px;height:18px;object-fit:cover;border-radius:4px;flex:none">`;
+        const im = id != null ? normMenuImg(itemImgs[String(id)]) : '';
+        if (im) return `<img src="${esc(im)}" alt="" onerror="this.style.display='none'" style="width:18px;height:18px;object-fit:cover;border-radius:4px;flex:none">`;
         return mIco(ico, 15);
       };
       const dd = (h, label, inner, cls, tgt, ico, id) => `<li class="dd${cls ? ' ' + cls : ''}"><a href="${h}"${tgt || ''} aria-haspopup=true aria-expanded=false><span class=nav-lbl>${topMedia(id, ico)}<span>${label}</span></span>${CV}</a><div class=mm><div class="mmw gm">${inner}</div></div></li>`;
@@ -8242,8 +8286,8 @@
       const renderMenuSvg = ic => ic && window.SDJ_LUCIDE ? window.SDJ_LUCIDE.renderSvg(ic, { size: 20 }) : '';
       const subLink = (ch, isSub) => {
         const u = esc(normUrl(ch.url, '#/')), t = ch.open_in_new_tab ? ' target=_blank rel=noopener' : '';
-        const customImg = ch && ch.id != null ? itemImgs[String(ch.id)] : '';
-        if (customImg) return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=ico><img src="${esc(customImg)}" alt="" loading=lazy></span><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
+        const customImg = ch && ch.id != null ? normMenuImg(itemImgs[String(ch.id)]) : '';
+        if (customImg) return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=ico><img src="${esc(customImg)}" alt="" onerror="this.style.display='none'" loading=lazy></span><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
         const icSvg = ch.icon ? renderMenuSvg(ch.icon) : '';
         if (icSvg) return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=ico>${icSvg}</span><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
         return `<a class="mi${isSub ? ' sub' : ''}" href="${u}"${t}><span class=lb>${esc(ch.label || 'Link')}</span></a>`;
@@ -8298,36 +8342,45 @@
       return `<div class="nav navwrap${clickModeCls}" data-menu-mode="${HEADER_CFG.menu_open_mode === 'click' ? 'click' : 'hover'}"${navStyle}><div class=wrap><ul>
 <li><a href="#/">Home</a></li>
 <li><a href="#/about">About Us</a></li>
-${dd('#/shop/', 'All Jewellery', allM)}
-${dd(cL(g), 'Gold', goldM)}
-${dd(cL(sv), 'Silver', silvM, 'sil')}
+${dd('#/shop/', 'All Jewellery', allM, mpAll ? 'has-mp' : '')}
+${dd(cL(g), 'Gold', goldM, mpGold ? 'has-mp' : '')}
+${dd(cL(sv), 'Silver', silvM, mpSilv ? 'sil has-mp' : 'sil')}
 <li><a href="${cL(mg)}">Mugappu Chain</a></li>
 <li><a href="${cL(cu2)}">Customized Jewellery</a></li>
 ${dd('#/shop/', 'Gift Store', giftM, 'gift')}
 <li><a href="#/contact">Contact Us</a></li>
 </ul></div></div>`}
     /* dropdown behaviour: controlled by admin menu_open_mode (hover vs click) cleanly across desktop, tablet & mobile */
+    function closeAllMenus(closeMobileDrawer) {
+      document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
+      if (closeMobileDrawer) {
+        const nw = $('.navwrap');
+        if (nw) nw.classList.remove('open');
+      }
+    }
     addEventListener('click', e => {
       const a = e.target.closest('.nav li.dd>a');
       const isClickMode = HEADER_CFG.menu_open_mode === 'click';
+      const noHoverDevice = !matchMedia('(hover:hover)').matches;
       if (a) {
-        if (isClickMode || (!matchMedia('(any-hover:hover)').matches && matchMedia('(hover:none)').matches) || innerWidth <= 760) {
+        if (isClickMode || noHoverDevice || innerWidth <= 760) {
           e.preventDefault();
           const li = a.parentNode, o = !li.classList.contains('open');
-          document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
+          closeAllMenus(false);
           if (o) { li.classList.add('open'); a.setAttribute('aria-expanded', 'true'); }
         }
         return;
       }
       if (e.target.closest('.mm a') || e.target.closest('.nav>div>ul>li:not(.dd)>a')) {
-        document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
-        const nw = $('.navwrap');
-        if (nw && innerWidth <= 760) nw.classList.remove('open');
+        closeAllMenus(innerWidth <= 760);
         return;
       }
-      if (!e.target.closest('.nav')) {
-        document.querySelectorAll('.nav li.dd.open').forEach(x => { x.classList.remove('open'); x.firstChild && x.firstChild.setAttribute('aria-expanded', 'false'); });
+      if (!e.target.closest('.nav') && !e.target.closest('.burger')) {
+        closeAllMenus(innerWidth <= 760);
       }
+    });
+    addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeAllMenus(innerWidth <= 760);
     });
     function marqueeBar() {
       if (HEADER_CFG.marquee_enabled === false) return '';
@@ -8431,15 +8484,20 @@ ${navHTML()}</header>`
     function shop(a) {
       a = decodeURIComponent(a || ''); let l = S.products.slice(), title = 'All Jewellery';
       if (a.startsWith('c:')) { const [cn, cc] = a.slice(2).split('|'); title = cn; l = l.filter(p => p.coll == cn && (!cc || p.cat == cc)) } else if (a.startsWith('q:')) { const q = a.slice(2).toLowerCase(); title = 'Search: ' + a.slice(2); l = l.filter(p => (p.name + p.coll + p.cat + p.desc + (p.sku || '')).toLowerCase().includes(q)) } else if (a == 'w:') { title = 'Wishlist'; l = l.filter(p => wish.includes(p.id)) } else if (a.startsWith('p:')) { const [lo, hi] = a.slice(2).split('-').map(Number), k = n => n >= 100000 ? (n / 100000) + 'L' : (n / 1000) + 'K'; title = !lo ? 'Gifts Under ₹' + k(hi) : !hi ? 'Gifts ₹' + k(lo) + ' & Above' : 'Gifts ₹' + k(lo) + ' – ₹' + k(hi); l = l.filter(p => +p.price >= lo && (!hi || +p.price < hi)) } else if (a) { title = a; l = l.filter(p => p.cat == a) }
-      shopL = l; shopS = 'relevant';
-      return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>${esc(title)}</h1></div><section data-cms-sec=shop_grid><div class=wrap><div class=tools><div class=chips>${chipsHTML(a)}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>Sort by</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o => `<li role=option data-k=${o[0]} class="${o[0] == shopS ? 'on' : ''}" aria-selected="${o[0] == shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${l.map(p => card(p)).join('') || '<p>No products found.</p>'}</div></div></section>`
+      shopL = l;
+      const rst = activeRestoreForCurHash();
+      shopS = (rst && rst.sort && SORTS.some(x => x[0] === rst.sort)) ? rst.sort : 'relevant';
+      const sortedList = shopS === 'relevant' ? l : sortList(shopS);
+      const curSortObj = SORTS.find(x => x[0] === shopS);
+      const sortBtnTxt = shopS !== 'relevant' && curSortObj ? 'Sort by: ' + curSortObj[1] : 'Sort by';
+      return `<div class=pg><span class=eyebrow>Shree Devi Jewellers</span><h1>${esc(title)}</h1></div><section data-cms-sec=shop_grid><div class=wrap><div class=tools><div class=chips>${chipsHTML(a)}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>${esc(sortBtnTxt)}</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o => `<li role=option data-k=${o[0]} class="${o[0] == shopS ? 'on' : ''}" aria-selected="${o[0] == shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${sortedList.map(p => card(p, Boolean(rst))).join('') || '<p>No products found.</p>'}</div></div></section>`
     }
     const idn = p => +String(p.id).replace(/\D/g, '') || 0;
     /* value used for price sorting: respects auto-rate and manual prices */
     const pv = p => liveProdPrice(p);
     function sortList(k) { const o = p => shopL.indexOf(p), fe = (a, b) => (!!b.feat - !!a.feat) || o(a) - o(b); return shopL.slice().sort({ featured: fe, relevant: (a, b) => o(a) - o(b), best: fe, az: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), za: (a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }), pl: (a, b) => pv(a) - pv(b) || o(a) - o(b), ph: (a, b) => pv(b) - pv(a) || o(a) - o(b), dold: (a, b) => idn(a) - idn(b), dnew: (a, b) => idn(b) - idn(a) }[k]) }
     function toggleSort(e) { e.stopPropagation(); const w = $('#sortw'), o = w.classList.toggle('open'); w.querySelector('.sortb').setAttribute('aria-expanded', o) }
-    function pickSort(k) { shopS = k; const w = $('#sortw'); w.classList.remove('open'); w.querySelector('.sortb').setAttribute('aria-expanded', 'false'); const sp = w.querySelector('.sortb span'), so = SORTS.find(x => x[0] == k); if (sp && so) sp.textContent = 'Sort by: ' + so[1]; w.querySelectorAll('li').forEach(li => { const on = li.dataset.k == k; li.classList.toggle('on', on); li.setAttribute('aria-selected', on) }); $('#pl').innerHTML = sortList(k).map(p => card(p, 1)).join('') || '<p>No products found.</p>'; fit() }
+    function pickSort(k) { shopS = k; const w = $('#sortw'); w.classList.remove('open'); w.querySelector('.sortb').setAttribute('aria-expanded', 'false'); const sp = w.querySelector('.sortb span'), so = SORTS.find(x => x[0] == k); if (sp && so) sp.textContent = 'Sort by: ' + so[1]; w.querySelectorAll('li').forEach(li => { const on = li.dataset.k == k; li.classList.toggle('on', on); li.setAttribute('aria-selected', on) }); $('#pl').innerHTML = sortList(k).map(p => card(p, 1)).join('') || '<p>No products found.</p>'; fit(); saveCurListingState() }
     const SORTS = [['featured', 'Featured'], ['relevant', 'Most relevant'], ['best', 'Best selling'], ['az', 'Alphabetically, A-Z'], ['za', 'Alphabetically, Z-A'], ['pl', 'Price, low to high'], ['ph', 'Price, high to low'], ['dold', 'Date, old to new'], ['dnew', 'Date, new to old']];
     let shopL = [], shopS = 'relevant';
     const kind = p => /mugappu/i.test(p.cat || '') ? 'mug' : /92\.5|silver/i.test(p.cat || '') ? 'silver' : 'gold';
@@ -8534,7 +8592,7 @@ ${navHTML()}</header>`
           if (rvProds.length) rvHtml = `<section><div class=wrap><div class=head><h2>${esc(rvPlg.config?.heading || 'Recently Viewed Jewellery')}</h2></div><div class=grid>${rvProds.map(x => card(x, 1)).join('')}</div></div></section>`;
         } catch (_) { }
       }
-      return `<section data-cms-sec=product_detail><div class=wrap><p style="margin-bottom:18px;font-size:14px"><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name ? ' / ' + esc(p.name) : ''}</p><div class="pd ${kind(p) == 'silver' ? 'sv' : kind(p) == 'mug' ? 'mg' : ''}"><div class=gal><div class=th>${pImgs.map((m, i) => `<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i === initIdx ? 'on' : ''}" onclick="sw(this)">`).join('')}</div><div class=main id=mn data-i="${initIdx}" onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat ? '<span class=tag>Bestseller</span>' : ''}<img id=mi data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(pImgs[initIdx])}" alt="${esc(fCm.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'">${pImgs.length > 1 ? `<button type=button class="gal-nav l" aria-label="Previous product image" onclick="event.stopPropagation();stepGal(-1)">&#8249;</button><button type=button class="gal-nav r" aria-label="Next product image" onclick="event.stopPropagation();stepGal(1)">&#8250;</button>` : ''}<div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
+      return `<section data-cms-sec=product_detail><div class=wrap><p style="margin-bottom:18px;font-size:14px;display:flex;align-items:center;flex-wrap:wrap;gap:6px 4px"><button type=button class=back-list-btn onclick="goBackToListing()">&#8592; Back to Products</button><span><a href="#/">Home</a> / <a href="#/shop/">Shop</a> / <a href="#/shop/${encodeURIComponent(p.cat)}">${esc(p.cat)}</a> ${p.name ? ' / ' + esc(p.name) : ''}</span></p><div class="pd ${kind(p) == 'silver' ? 'sv' : kind(p) == 'mug' ? 'mg' : ''}"><div class=gal><div class=th>${pImgs.map((m, i) => `<img src="${esc(m)}" onerror="this.onerror=null;this.src='${esc(fb)}'" class="${i === initIdx ? 'on' : ''}" onclick="sw(this)">`).join('')}</div><div class=main id=mn data-i="${initIdx}" onmousemove="mlens(event,this)" onmouseleave="$('#ln').style.opacity=0" onclick="if(Date.now()-(window.zSup||0)<700)return;lb(+this.dataset.i||0)">${p.feat ? '<span class=tag>Bestseller</span>' : ''}<img id=mi data-cms-img="product_feat_${esc(p.db_id || p.id)}" src="${esc(pImgs[initIdx])}" alt="${esc(fCm.alt)}" onerror="this.onerror=null;this.src='${esc(fb)}'">${pImgs.length > 1 ? `<button type=button class="gal-nav l" aria-label="Previous product image" onclick="event.stopPropagation();stepGal(-1)">&#8249;</button><button type=button class="gal-nav r" aria-label="Next product image" onclick="event.stopPropagation();stepGal(1)">&#8250;</button>` : ''}<div class=lens id=ln></div><button type=button class=zbt id=zb aria-label="Zoom" aria-pressed=false onclick="event.stopPropagation();tz()"><svg viewBox="0 0 24 24"><circle cx=11 cy=11 r=6.5></circle><path d="M16 16l5 5M8.5 11h5M11 8.5v5"></path></svg><span>Zoom</span></button><span class=exp><b class=hd>⤢ Click to expand</b><b class=ht>Touch &amp; hold to zoom · Tap to expand</b></span></div></div>
 ${pinfo(p)}</div></div></section>
 <section class=peach><div class=wrap><div class=head><h2>You May Also Like</h2></div><div class=grid>${rel.map(p => card(p)).join('')}</div></div></section>${rvHtml}`
     }
@@ -8747,17 +8805,25 @@ ${pinfo(p)}</div></div></section>
       const allowed = new Set((c.product_ids || []).map(String));
       const allowedDb = new Set((c.product_db_ids || []).map(Number));
       colProdBase = S.products.filter(p => allowed.has(String(p.id)) || allowedDb.has(Number(p.db_id)));
-      colProdQ = ''; colProdCat = '';
-      shopL = colProdBase.slice(); shopS = 'relevant';
+      const rst = activeRestoreForCurHash();
+      colProdQ = rst && rst.colQ ? rst.colQ : '';
+      colProdCat = rst && rst.colCat ? rst.colCat : '';
+      const qLower = colProdQ.trim().toLowerCase();
+      shopL = colProdBase.filter(p => (!colProdCat || p.cat === colProdCat) && (!qLower || (p.name + ' ' + (p.sku || '') + ' ' + p.cat + ' ' + p.desc).toLowerCase().includes(qLower)));
+      shopS = (rst && rst.sort && SORTS.some(x => x[0] === rst.sort)) ? rst.sort : 'relevant';
+      const sortedColList = shopS === 'relevant' ? shopL : sortList(shopS);
+      const curSortObj = SORTS.find(x => x[0] === shopS);
+      const sortBtnTxt = shopS !== 'relevant' && curSortObj ? 'Sort by: ' + curSortObj[1] : 'Sort by';
       const catsInCol = [...new Set(colProdBase.map(p => p.cat).filter(Boolean))];
       const banStyle = c.banner_image ? ` style="background:linear-gradient(120deg,rgba(59,0,33,.88),rgba(122,27,69,.78)),url('${esc(c.banner_image)}') center/cover"` : '';
-      return `<div class=pg${banStyle}><span class=eyebrow>Signature Collection</span><h1>${esc(c.name)}</h1>${c.description ? `<p class=pgs>${esc(c.description)}</p>` : ''}</div><section><div class=wrap><div class=tools><div style="display:flex;gap:8px;flex-wrap:wrap;flex:1"><input id=cp-q type=text placeholder="Search within collection..." oninput="colProdQ=this.value;filterCollectionProducts()" style="max-width:260px">${catsInCol.length > 1 ? `<select id=cp-cat onchange="colProdCat=this.value;filterCollectionProducts()" style="width:auto"><option value="">All Categories</option>${catsInCol.map(cn => `<option value="${esc(cn)}">${esc(cn)}</option>`).join('')}</select>` : ''}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>Sort by</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o => `<li role=option data-k=${o[0]} class="${o[0] == shopS ? 'on' : ''}" aria-selected="${o[0] == shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${shopL.map(p => card(p, 1)).join('') || '<p>No products assigned to this collection yet.</p>'}</div></div></section>`;
+      return `<div class=pg${banStyle}><span class=eyebrow>Signature Collection</span><h1>${esc(c.name)}</h1>${c.description ? `<p class=pgs>${esc(c.description)}</p>` : ''}</div><section><div class=wrap><div class=tools><div style="display:flex;gap:8px;flex-wrap:wrap;flex:1"><input id=cp-q type=text value="${esc(colProdQ)}" placeholder="Search within collection..." oninput="colProdQ=this.value;filterCollectionProducts()" style="max-width:260px">${catsInCol.length > 1 ? `<select id=cp-cat onchange="colProdCat=this.value;filterCollectionProducts()" style="width:auto"><option value="">All Categories</option>${catsInCol.map(cn => `<option value="${esc(cn)}"${colProdCat === cn ? ' selected' : ''}>${esc(cn)}</option>`).join('')}</select>` : ''}</div><div class=sortw id=sortw><button class=sortb type=button aria-haspopup=listbox aria-expanded=false onclick="toggleSort(event)"><span>${esc(sortBtnTxt)}</span><i class=vd></i><svg class=chv viewBox="0 0 24 24" aria-hidden=true><path d="m6 9 6 6 6-6"/></svg></button><ul class=sortm role=listbox>${SORTS.map(o => `<li role=option data-k=${o[0]} class="${o[0] == shopS ? 'on' : ''}" aria-selected="${o[0] == shopS}" onclick="pickSort('${o[0]}')">${o[1]}</li>`).join('')}</ul></div></div><div class=grid id=pl>${sortedColList.map(p => card(p, Boolean(rst))).join('') || '<p>No products assigned to this collection yet.</p>'}</div></div></section>`;
     }
     function filterCollectionProducts() {
       const q = colProdQ.trim().toLowerCase();
       shopL = colProdBase.filter(p => (!colProdCat || p.cat === colProdCat) && (!q || (p.name + ' ' + (p.sku || '') + ' ' + p.cat + ' ' + p.desc).toLowerCase().includes(q)));
       $('#pl').innerHTML = sortList(shopS).map(p => card(p, 1)).join('') || '<p>No matching products in this collection.</p>';
       fit();
+      saveCurListingState();
     }
     /* ---- checkout & Razorpay payment gateway ---- */
     function loadRazorpayScript() {
@@ -9082,12 +9148,166 @@ ${pinfo(p)}</div></div></section>
       });
     }
 
+    /* product listing scroll, filter & sort position restoration */
+    const LIST_STATE_STORE = 'sdj_listing_state_v1';
+    const LIST_LAST_CTX_KEY = 'sdj_last_listing_ctx_v1';
+    const listingStates = new Map();
+    let prevRouteCtx = { r: '', a: '', hash: '' };
+    let pendingListingRestore = null;
+    let keepListingStateOnRender = false;
+    let freshNavTrigger = false;
+    let isRestoringScroll = false;
+
+    const curRouteHash = () => location.hash || '#/';
+    const isListingRouteName = r => r === 'shop' || r === 'collection' || r === 'collections' || r === '';
+    function readListingStore() {
+      try { return JSON.parse(sessionStorage.getItem(LIST_STATE_STORE) || '{}') || {}; } catch (_) { return {}; }
+    }
+    function writeListingEntry(hash, entry) {
+      listingStates.set(hash, entry);
+      try {
+        const all = readListingStore();
+        all[hash] = entry;
+        sessionStorage.setItem(LIST_STATE_STORE, JSON.stringify(all));
+      } catch (_) {}
+    }
+    function getSavedListingEntry(hash) {
+      if (listingStates.has(hash)) return listingStates.get(hash);
+      const all = readListingStore();
+      return all && all[hash] ? all[hash] : null;
+    }
+    function readLastListingCtx() {
+      try { return JSON.parse(sessionStorage.getItem(LIST_LAST_CTX_KEY) || 'null'); } catch (_) { return null; }
+    }
+    function saveCurListingState(clickedProdId) {
+      if (isRestoringScroll) return;
+      const h = (location.hash || '#/').slice(2).split('/'), r = h[0] || '';
+      if (!isListingRouteName(r)) return;
+      const hash = curRouteHash();
+      const prev = getSavedListingEntry(hash) || {};
+      const entry = {
+        hash,
+        r,
+        scrollY: Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0)),
+        sort: shopS || 'relevant',
+        colQ: colProdQ || '',
+        colCat: colProdCat || '',
+        productId: clickedProdId !== undefined ? String(clickedProdId) : (prev.productId || ''),
+        ts: Date.now()
+      };
+      writeListingEntry(hash, entry);
+      if (clickedProdId !== undefined) {
+        try { sessionStorage.setItem(LIST_LAST_CTX_KEY, JSON.stringify(entry)); } catch (_) {}
+      }
+    }
+    function activeRestoreForCurHash() {
+      const h = curRouteHash();
+      if (pendingListingRestore && pendingListingRestore.hash === h) return pendingListingRestore;
+      if (keepListingStateOnRender) return getSavedListingEntry(h);
+      return null;
+    }
+    function jumpScrollInstant(yVal) {
+      const target = Math.max(0, Number(yVal) || 0);
+      const rootEl = document.documentElement;
+      const prevBehav = rootEl.style.scrollBehavior;
+      rootEl.style.scrollBehavior = 'auto';
+      window.scrollTo(0, target);
+      requestAnimationFrame(() => { rootEl.style.scrollBehavior = prevBehav; });
+    }
+    function goBackToListing() {
+      const ctx = readLastListingCtx();
+      const fallbackHash = curP && curP.cat ? '#/shop/' + encodeURIComponent(curP.cat) : '#/shop/';
+      const targetHash = (ctx && ctx.hash) ? ctx.hash : fallbackHash;
+      if (ctx) {
+        pendingListingRestore = ctx;
+      }
+      freshNavTrigger = false;
+      if (ctx && ctx.hash && history.length > 1) {
+        history.back();
+        setTimeout(() => {
+          if ((location.hash || '').startsWith('#/p/')) {
+            location.hash = targetHash;
+          }
+        }, 120);
+      } else {
+        location.hash = targetHash;
+      }
+    }
+
+    document.addEventListener('click', e => {
+      const prodLink = e.target && e.target.closest ? e.target.closest('a[href^="#/p/"]') : null;
+      if (prodLink) {
+        const pid = (prodLink.getAttribute('href') || '').slice(4).split('/')[0];
+        freshNavTrigger = false;
+        saveCurListingState(decodeURIComponent(pid || ''));
+        return;
+      }
+      if (e.target && e.target.closest && (e.target.closest('.nav a') || e.target.closest('header .logo') || e.target.closest('footer a') || e.target.closest('.back-list-btn') === null && e.target.closest('form.search'))) {
+        if (!e.target.closest('.nav li.dd>a')) {
+          freshNavTrigger = true;
+        }
+      }
+    }, true);
+
+    let listScrTimer = null;
+    addEventListener('scroll', () => {
+      if (isRestoringScroll) return;
+      clearTimeout(listScrTimer);
+      listScrTimer = setTimeout(() => {
+        const h = (location.hash || '#/').slice(2).split('/'), r = h[0] || '';
+        if (isListingRouteName(r)) saveCurListingState();
+      }, 90);
+    }, { passive: true });
+
     /* router */
     let tm; function route(keep) {
-      lc(); const h = location.hash.slice(2).split('/'), r = h[0], a = h.slice(1).join('/'); if (r == 'admin') { location.replace('/admin'); return } const y = scrollY; clearInterval(tm); clearTimeout(pt);
+      lc(); const h = location.hash.slice(2).split('/'), r = h[0], a = h.slice(1).join('/'), curHash = curRouteHash(); if (r == 'admin') { location.replace('/admin'); return } const y = scrollY; clearInterval(tm); clearTimeout(pt);
+      keepListingStateOnRender = Boolean(keep);
+      if (!keep) {
+        if (prevRouteCtx.r === 'p' && !freshNavTrigger && isListingRouteName(r)) {
+          const saved = getSavedListingEntry(curHash);
+          if (saved) pendingListingRestore = saved;
+        } else if (freshNavTrigger) {
+          pendingListingRestore = null;
+        }
+        freshNavTrigger = false;
+      }
+      const restorePlan = keep ? { scrollY: y, productId: '' } : (pendingListingRestore && pendingListingRestore.hash === curHash ? pendingListingRestore : null);
       if (r != 'checkout' && lastOrder) lastOrder = null;
-      const pg = header() + ({ '': home, shop: () => shop(a), collections: collectionsPage, collection: () => collectionView(a), p: () => { selVarName = ''; return prod(a) }, page: () => customPage(a), about, contact, login: clientLogin, 'reset-password': () => { lgTab = 'reset'; return clientLogin() }, account: clientAccount, checkout }[r] || home)() + footer(); $('#app').innerHTML = pg; applyCmsConfig(S); const pgKey = !r ? 'home' : r === 'p' ? 'product' : (r === 'collections' || r === 'collection') ? 'collections' : r === 'page' ? 'custom' : r; injectCmsCustomSections(pgKey); initCmsCarousels(); applySeo(r, a); applyActivePluginsRuntime(r, a); keep ? scrollTo(0, y) : scrollTo(0, 0);
-      const wa = $('#wa'); if (wa) wa.style.display = ''; const bt = $('#btt'); if (bt) bt.style.display = ''; typeSearch(); paintRates(false); if (r == 'about') { initAbout(); aboutVideo() } onScr(); fit(); document.fonts && document.fonts.ready.then(fit);
+      const pg = header() + ({ '': home, shop: () => shop(a), collections: collectionsPage, collection: () => collectionView(a), p: () => { selVarName = ''; return prod(a) }, page: () => customPage(a), about, contact, login: clientLogin, 'reset-password': () => { lgTab = 'reset'; return clientLogin() }, account: clientAccount, checkout }[r] || home)() + footer(); $('#app').innerHTML = pg; applyCmsConfig(S); const pgKey = !r ? 'home' : r === 'p' ? 'product' : (r === 'collections' || r === 'collection') ? 'collections' : r === 'page' ? 'custom' : r; injectCmsCustomSections(pgKey); initCmsCarousels(); applySeo(r, a); applyActivePluginsRuntime(r, a);
+      if (!keep && r !== 'p') pendingListingRestore = null;
+      keepListingStateOnRender = false;
+      prevRouteCtx = { r, a, hash: curHash };
+      const wa = $('#wa'); if (wa) wa.style.display = ''; const bt = $('#btt'); if (bt) bt.style.display = ''; typeSearch(); paintRates(false); if (r == 'about') { initAbout(); aboutVideo() } onScr(); fit();
+      if (restorePlan) {
+        isRestoringScroll = true;
+        let cancelledByUser = false;
+        const cancelRestore = () => { cancelledByUser = true; isRestoringScroll = false; };
+        addEventListener('wheel', cancelRestore, { once: true, passive: true });
+        addEventListener('touchstart', cancelRestore, { once: true, passive: true });
+        jumpScrollInstant(restorePlan.scrollY);
+        document.querySelectorAll('.rev').forEach(el => {
+          const rect = el.getBoundingClientRect();
+          if (rect.top < window.innerHeight + 120) el.classList.add('in');
+        });
+        document.fonts && document.fonts.ready.then(() => { fit(); if (!cancelledByUser && isRestoringScroll && restorePlan.scrollY > 0) jumpScrollInstant(restorePlan.scrollY); });
+        requestAnimationFrame(() => {
+          if (!cancelledByUser) {
+            if (restorePlan.scrollY > 0) jumpScrollInstant(restorePlan.scrollY);
+            else if (restorePlan.productId) {
+              const cardEl = document.querySelector(`.pc a[href="#/p/${CSS.escape(restorePlan.productId)}"]`);
+              if (cardEl) cardEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+            }
+          }
+          setTimeout(() => {
+            if (!cancelledByUser && restorePlan.scrollY > 0) jumpScrollInstant(restorePlan.scrollY);
+            isRestoringScroll = false;
+          }, 90);
+        });
+      } else {
+        document.fonts && document.fonts.ready.then(fit);
+        jumpScrollInstant(0);
+      }
       const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && e.target.classList.add('in')), { threshold: .12 }); document.querySelectorAll('.rev').forEach(e => io.observe(e));
       const vo = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? e.target.play().catch(() => { }) : e.target.pause()), { threshold: .4 }); document.querySelectorAll('.vc video').forEach(v => vo.observe(v));
       const sl = document.querySelectorAll('.sl'); if (sl.length) { let n = 0; const go = i => { n = i; const c = $('#cn'); if (c) c.textContent = '0' + (i + 1); sl.forEach((s, k) => s.classList.toggle('on', k == i)); document.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k == i)) }; document.querySelectorAll('.dots i').forEach(d => d.onclick = () => go(+d.dataset.i)); tm = setInterval(() => go((n + 1) % sl.length), 6000) }

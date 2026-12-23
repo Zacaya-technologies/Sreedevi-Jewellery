@@ -88,15 +88,36 @@ function normalizeProductDetailVisibility(raw = {}, categories = []) {
   };
 }
 
+function normalizeMediaUrl(u) {
+  let s = String(u || '').trim();
+  if (!s || /^(?:javascript|vbscript|data:text\/html)/i.test(s)) return '';
+  if (/^data:image\//i.test(s)) return s;
+  s = s.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, '');
+  if (!/^https?:\/\//i.test(s)) {
+    s = s.replace(/\\/g, '/').replace(/^\.\//, '');
+    s = s.replace(/^\/?public\/(uploads|images|videos|shared)\//i, '/$1/');
+    if (/^uploads\//i.test(s)) s = '/' + s;
+    if (/^\/images\//i.test(s)) s = s.slice(1);
+  }
+  return s;
+}
+
+function sanitizeNavUrl(u, fallback = '#/') {
+  const s = String(u || '').trim();
+  if (!s) return fallback;
+  if (/^(?:javascript|vbscript|data):/i.test(s)) return fallback;
+  return s;
+}
+
 function normalizeMenuPromoList(list) {
   if (!Array.isArray(list)) return [];
   return list
     .filter(x => x && typeof x === 'object')
     .map(x => ({
-      image: String(x.image || '').trim(),
+      image: normalizeMediaUrl(x.image || ''),
       subtitle: String(x.subtitle || '').trim(),
       title: String(x.title || '').trim(),
-      url: String(x.url || '#/').trim() || '#/',
+      url: sanitizeNavUrl(x.url, '#/'),
       pos: String(x.pos || '').trim(),
       open_in_new_tab: Boolean(x.open_in_new_tab),
       is_active: x.is_active !== false
@@ -122,7 +143,7 @@ function normalizeHeaderConfig(raw = {}) {
   const menuItemImages = {};
   for (const [mid, url] of Object.entries(rawItemImgs)) {
     const cleanId = String(mid || '').trim();
-    const cleanUrl = String(url || '').trim();
+    const cleanUrl = normalizeMediaUrl(url || '');
     if (cleanId && cleanUrl) menuItemImages[cleanId] = cleanUrl;
   }
   return {
@@ -185,7 +206,7 @@ function formatProductRow(row, imageRows, latestRate = null, storeSettings = nul
   const placeholder = defaultProductPlaceholder(row.category_name, row.purity);
   const silverProd = isSilverEntity(row.category_name, row.purity);
   const sanitizeImg = u => {
-    const s = String(u || '').trim();
+    const s = normalizeMediaUrl(u);
     if (!s) return placeholder;
     if (silverProd && /product-pending\.jpg$/i.test(s)) return 'images/silver-pending.svg';
     return s;
@@ -356,8 +377,8 @@ async function getCategories({ activeOnly = false } = {}) {
     slug: c.slug,
     description: c.description,
     d: c.description,
-    banner_image: c.banner_image || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
-    img: c.banner_image || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
+    banner_image: normalizeMediaUrl(c.banner_image) || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
+    img: normalizeMediaUrl(c.banner_image) || (/silver/i.test(c.name) ? 'images/cat-silver.jpg' : 'images/i5.jpg'),
     display_order: c.display_order,
     is_active: !!c.is_active,
     product_count: Number(c.product_count || 0),
@@ -415,8 +436,8 @@ async function getCuratedCollections({ visibleOnly = false, search = null } = {}
       name: c.name,
       slug: c.slug,
       description: c.description || '',
-      cover_image: c.cover_image || c.banner_image || 'images/i5.jpg',
-      banner_image: c.banner_image || c.cover_image || 'images/hero-experience.jpg',
+      cover_image: normalizeMediaUrl(c.cover_image || c.banner_image) || 'images/i5.jpg',
+      banner_image: normalizeMediaUrl(c.banner_image || c.cover_image) || 'images/hero-experience.jpg',
       display_order: Number(c.display_order || 0),
       is_visible: !!c.is_visible,
       product_db_ids: items.map(x => x.db_id),

@@ -32,6 +32,8 @@
     pdvDraft: null,
     menuPromoSelKey: 'mega_all',
     menuPromosDraft: null,
+    menuImgSubtab: 'promos',
+    menuItemDraft: null,
     cms: null,
     pluginsData: null,
     enquiries: [],
@@ -71,9 +73,14 @@
     return isSilverCatName(cat?.name, purity) ? 'images/silver-pending.svg' : 'images/product-pending.jpg';
   };
   const imgSrc = (u, fallback = '/images/product-pending.jpg') => {
-    if (!u) return fallback;
-    if (/^(https?:|data:|\/)/.test(u)) return u;
-    return '/' + u;
+    let s = String(u || '').trim();
+    if (!s || /^(?:javascript|vbscript|data:text\/html)/i.test(s)) return fallback;
+    if (/^data:image\//i.test(s)) return s;
+    s = s.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, '');
+    if (/^https?:\/\//i.test(s)) return s;
+    s = s.replace(/\\/g, '/').replace(/^\.\//, '');
+    s = s.replace(/^\/?public\/(uploads|images|videos|shared)\//i, '/$1/');
+    return s.startsWith('/') ? s : '/' + s;
   };
 
   function toast(msg, isErr = false) {
@@ -148,6 +155,7 @@
             <option value="categories" ${folder === 'categories' ? 'selected' : ''}>Categories</option>
             <option value="banners" ${folder === 'banners' ? 'selected' : ''}>Banners</option>
             <option value="content" ${folder === 'content' ? 'selected' : ''}>Content</option>
+            <option value="menus" ${folder === 'menus' ? 'selected' : ''}>Menus</option>
             <option value="general" ${folder === 'general' ? 'selected' : ''}>General</option>
           </select>
           <input type="file" id="mp-upload" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto">
@@ -2837,6 +2845,7 @@
                 <option value="categories">Folder: Categories</option>
                 <option value="banners">Folder: Banners</option>
                 <option value="content">Folder: Content</option>
+                <option value="menus">Folder: Menus</option>
                 <option value="general">Folder: General</option>
               </select>
               <input type="file" id="media-file-in" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="width:auto">
@@ -2851,6 +2860,7 @@
               <option value="categories" ${state.mediaFolder === 'categories' ? 'selected' : ''}>Categories</option>
               <option value="banners" ${state.mediaFolder === 'banners' ? 'selected' : ''}>Banners</option>
               <option value="content" ${state.mediaFolder === 'content' ? 'selected' : ''}>Content</option>
+              <option value="menus" ${state.mediaFolder === 'menus' ? 'selected' : ''}>Menus</option>
               <option value="design" ${state.mediaFolder === 'design' ? 'selected' : ''}>Design / CMS</option>
               <option value="general" ${state.mediaFolder === 'general' ? 'selected' : ''}>General</option>
             </select>
@@ -3348,18 +3358,20 @@
           </div>
         </div>
         <div class="field full">
-          <label>Menu Item Image (Optional — displayed in dropdown beside menu label)</label>
-          <input type="hidden" id="mf-img-val" value="${esc(curItemImg)}">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px">
-            <div style="display:flex;align-items:center;gap:10px">
-              <img id="mf-img-prev" class="thumb" style="width:44px;height:44px;${curItemImg ? '' : 'display:none'}" src="${curItemImg ? esc(imgSrc(curItemImg)) : ''}" alt="">
-              <span id="mf-img-txt" style="font-size:12.5px;color:var(--mut)">${curItemImg ? esc(curItemImg) : 'No custom image set (uses icon if selected)'}</span>
+          <label>Menu Item Image (Optional — displayed beside menu label)</label>
+          <div style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:#fbf4ea;border:1px solid #e6d5c0;border-radius:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:10px">
+                <img id="mf-img-prev" class="thumb" style="width:44px;height:44px;${curItemImg ? '' : 'display:none'}" src="${curItemImg ? esc(imgSrc(curItemImg)) : ''}" alt="">
+                <span id="mf-img-txt" style="font-size:12.5px;color:var(--mut)">${curItemImg ? esc(curItemImg) : 'No custom image set (uses icon if selected)'}</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <input type="file" id="mf-img-up" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:190px">
+                <button type="button" class="btn btn-sm btn-outline" id="mf-img-pick">Pick from Library</button>
+                <button type="button" class="btn btn-sm btn-danger" id="mf-img-clr" ${curItemImg ? '' : 'style="display:none"'}>Delete Image</button>
+              </div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-              <input type="file" id="mf-img-up" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:190px">
-              <button type="button" class="btn btn-sm btn-outline" id="mf-img-pick">Pick from Library</button>
-              <button type="button" class="btn btn-sm btn-outline" id="mf-img-clr" ${curItemImg ? '' : 'style="display:none"'}>Remove Image</button>
-            </div>
+            <input type="text" id="mf-img-val" value="${esc(curItemImg)}" placeholder="Paste or edit image URL (e.g. /uploads/menus/... or images/...)">
           </div>
         </div>
         <div class="field">
@@ -3397,14 +3409,15 @@
       const imgPrev = body.querySelector('#mf-img-prev');
       const imgTxt = body.querySelector('#mf-img-txt');
       const imgClr = body.querySelector('#mf-img-clr');
-      const refreshItemImg = url => {
+      const refreshItemImg = (url, syncInput = true) => {
         curItemImg = String(url || '').trim();
-        imgInput.value = curItemImg;
+        if (syncInput) imgInput.value = curItemImg;
         imgPrev.src = curItemImg ? imgSrc(curItemImg) : '';
         imgPrev.style.display = curItemImg ? 'block' : 'none';
         imgTxt.textContent = curItemImg || 'No custom image set (uses icon if selected)';
         imgClr.style.display = curItemImg ? 'inline-flex' : 'none';
       };
+      imgInput.oninput = () => refreshItemImg(imgInput.value, false);
       body.querySelector('#mf-img-up').onchange = async e => {
         if (!e.target.files.length) return;
         const fd = new FormData();
@@ -3439,6 +3452,7 @@
             ? await api(`/api/admin/menus/${menu.id}`, { method: 'PUT', body: payload })
             : await api('/api/admin/menus', { method: 'POST', body: payload });
           if (res && res.content) state.content = res.content;
+          state.menuItemDraft = null;
           toast('Navigation menu saved & synced with website');
           closeModal();
           await loadTabData('menus');
@@ -3460,6 +3474,33 @@
       state.menuPromosDraft = out;
     }
     return state.menuPromosDraft;
+  }
+
+  function flattenMenusForImageMgr() {
+    const out = [];
+    for (const m of (state.menus || [])) {
+      out.push({ id: m.id, level: 'Main Menu', label: m.label, parentLabel: 'Top Bar', url: m.url || '#/' });
+      for (const ch of (m.children || [])) {
+        out.push({ id: ch.id, level: 'Dropdown', label: ch.label, parentLabel: m.label, url: ch.url || '#/' });
+        for (const gch of (ch.children || [])) {
+          out.push({ id: gch.id, level: 'Submenu', label: gch.label, parentLabel: `${m.label} → ${ch.label}`, url: gch.url || '#/' });
+        }
+      }
+    }
+    return out;
+  }
+
+  function ensureMenuItemDraft() {
+    if (!state.menuItemDraft) {
+      const itemImgs = state.content?.header_config?.menu_item_images || {};
+      state.menuItemDraft = flattenMenusForImageMgr().map(item => ({
+        ...item,
+        image: itemImgs[String(item.id)] || '',
+        orig_image: itemImgs[String(item.id)] || '',
+        orig_url: item.url
+      }));
+    }
+    return state.menuItemDraft;
   }
 
   function renderMenus() {
@@ -3492,29 +3533,34 @@
     const selKey = state.menuPromoSelKey || 'mega_all';
     const curCards = Array.isArray(promosDraft[selKey]) ? promosDraft[selKey] : [];
     const quickUrls = buildMenuQuickUrls();
+    const imgSub = state.menuImgSubtab === 'items' ? 'items' : 'promos';
+    const itemDraft = imgSub === 'items' ? ensureMenuItemDraft() : [];
 
     return `
       <div class="two-col" style="margin-bottom:18px">
         <div class="panel">
           <div class="panel-head">
-            <h3>Menu Opening Behaviour</h3>
-            <button class="btn btn-plum btn-sm" id="save-menu-mode-btn">Save Behaviour</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3>Menu Dropdown Behaviour</h3>
+              <span class="badge ${openMode === 'click' ? 'b-plum' : 'b-gold'}">${openMode === 'click' ? 'Click Mode Active' : 'Hover Mode Active'}</span>
+            </div>
+            <button class="btn btn-plum btn-sm" id="save-menu-mode-btn" type="button">Save Behaviour</button>
           </div>
           <div class="panel-body">
-            <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Choose how dropdown menus open when customers interact with navigation items across desktop, tablet and mobile.</p>
+            <p style="font-size:13px;color:var(--mut);margin-bottom:12px">Choose how dropdown menus open across desktop, tablet and mobile devices without editing code.</p>
             <div style="display:grid;gap:10px">
               <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid ${openMode === 'hover' ? 'var(--gold)' : '#e6d5c0'};border-radius:8px;cursor:pointer">
                 <input type="radio" name="menu_open_mode" value="hover" ${openMode === 'hover' ? 'checked' : ''} style="width:auto;margin-top:3px">
                 <span>
                   <b style="color:var(--plum);display:block">Hover (Open on mouse hover)</b>
-                  <small style="color:var(--mut)">Dropdowns open automatically on mouse hover on desktop, and open on tap on touch/mobile devices.</small>
+                  <small style="color:var(--mut)">Dropdown opens automatically when hovering over a menu item on desktop (and on tap on mobile touchscreens).</small>
                 </span>
               </label>
               <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;background:#fbf4ea;border:1px solid ${openMode === 'click' ? 'var(--gold)' : '#e6d5c0'};border-radius:8px;cursor:pointer">
                 <input type="radio" name="menu_open_mode" value="click" ${openMode === 'click' ? 'checked' : ''} style="width:auto;margin-top:3px">
                 <span>
-                  <b style="color:var(--plum);display:block">Click (Open only when clicked)</b>
-                  <small style="color:var(--mut)">Dropdowns stay closed on hover and open/toggle only when clicked across desktop, tablet and mobile.</small>
+                  <b style="color:var(--plum);display:block">Click (Open on click, close outside)</b>
+                  <small style="color:var(--mut)">Dropdown opens only when clicked and closes when clicking outside across desktop, tablet and mobile.</small>
                 </span>
               </label>
             </div>
@@ -3523,48 +3569,91 @@
 
         <div class="panel" id="menu-promos-panel">
           <div class="panel-head">
-            <h3>Menu Images &amp; Destination Links</h3>
+            <h3>Menu Images &amp; Links Management</h3>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              ${DEFAULT_ADMIN_MENU_PROMOS[selKey] ? `<button class="btn btn-outline btn-sm" id="mp-reset-btn" type="button">Restore Default</button>` : ''}
-              <button class="btn btn-plum btn-sm" id="mp-save-btn" type="button">Save Menu Images &amp; Links</button>
+              <button class="btn btn-sm ${imgSub === 'promos' ? 'btn-plum' : 'btn-outline'}" id="mi-sub-promos" type="button">Dropdown Image Cards</button>
+              <button class="btn btn-sm ${imgSub === 'items' ? 'btn-plum' : 'btn-outline'}" id="mi-sub-items" type="button">Menu Item Images &amp; Links</button>
             </div>
           </div>
           <div class="panel-body">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-              <label for="mp-menu-sel" style="font-size:13px;font-weight:600;color:var(--plum)">Menu:</label>
-              <select id="mp-menu-sel" style="max-width:280px">
-                ${promoGroups.map(g => `<option value="${esc(g.key)}" ${g.key === selKey ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
-              </select>
-              <button class="btn btn-sm btn-outline" id="mp-add-card-btn" type="button">+ Add Image Card</button>
-            </div>
-            ${curCards.length ? curCards.map((card, ci) => `
-              <div class="menu-tree-item" style="background:#fbf4ea;border-color:#e6d5c0">
-                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-                  <img class="thumb" style="width:92px;height:52px;object-fit:cover" src="${esc(imgSrc(card.image))}" alt="">
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                    <input type="file" class="mp-upload" data-i="${ci}" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:190px">
-                    <button type="button" class="btn btn-sm btn-outline mp-pick-img" data-i="${ci}">Pick from Library</button>
-                    <button type="button" class="btn btn-sm btn-danger mp-del-card" data-i="${ci}">Remove</button>
-                  </div>
+            ${imgSub === 'promos' ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <label for="mp-menu-sel" style="font-size:13px;font-weight:600;color:var(--plum)">Menu:</label>
+                  <select id="mp-menu-sel" style="max-width:250px">
+                    ${promoGroups.map(g => `<option value="${esc(g.key)}" ${g.key === selKey ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+                  </select>
+                  <button class="btn btn-sm btn-outline" id="mp-add-card-btn" type="button">+ Add Image Card</button>
                 </div>
-                <div class="form-grid">
-                  <div class="field"><label>Eyebrow / Subtitle</label><input type="text" class="mp-in" data-i="${ci}" data-k="subtitle" value="${esc(card.subtitle || '')}" placeholder="e.g. New Collection"></div>
-                  <div class="field"><label>Card Title</label><input type="text" class="mp-in" data-i="${ci}" data-k="title" value="${esc(card.title || '')}" placeholder="e.g. Mugappu Chain"></div>
-                  <div class="field"><label>Destination URL</label><input type="text" class="mp-in" data-i="${ci}" data-k="url" value="${esc(card.url || '#/')}" placeholder="#/shop/..."></div>
-                  <div class="field">
-                    <label>Quick-Pick Link</label>
-                    <select class="mp-qpick" data-i="${ci}">
-                      <option value="">Select page or category...</option>
-                      ${quickUrls.map(([lbl, u]) => `<option value="${esc(u)}" ${card.url === u ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
-                    </select>
-                  </div>
-                </div>
-                <div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap">
-                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp-chk" data-i="${ci}" data-k="is_active" ${card.is_active !== false ? 'checked' : ''} style="width:auto"> Visible</label>
-                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp-chk" data-i="${ci}" data-k="open_in_new_tab" ${card.open_in_new_tab ? 'checked' : ''} style="width:auto"> Open in New Tab</label>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${DEFAULT_ADMIN_MENU_PROMOS[selKey] ? `<button class="btn btn-outline btn-sm" id="mp-reset-btn" type="button">Restore Default</button>` : ''}
+                  <button class="btn btn-plum btn-sm" id="mp-save-btn" type="button">Save Images &amp; Links</button>
                 </div>
               </div>
-            `).join('') : '<p style="font-size:13px;color:var(--mut)">No promo image cards configured for this dropdown yet. Click <b>+ Add Image Card</b> to attach a visual banner and link to this menu.</p>'}
+              ${curCards.length ? curCards.map((card, ci) => `
+                <div class="menu-tree-item" style="background:#fbf4ea;border-color:#e6d5c0">
+                  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+                    ${card.image
+                      ? `<img class="thumb" style="width:92px;height:52px;object-fit:cover" src="${esc(imgSrc(card.image))}" alt="">`
+                      : `<div class="thumb" style="width:92px;height:52px;display:grid;place-items:center;background:#efe2cf;color:var(--mut);font-size:11px">No Image</div>`}
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                      <input type="file" class="mp-upload" data-i="${ci}" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:185px" title="Upload / Replace image">
+                      <button type="button" class="btn btn-sm btn-outline mp-pick-img" data-i="${ci}">Replace from Library</button>
+                      ${card.image ? `<button type="button" class="btn btn-sm btn-outline mp-clear-img" data-i="${ci}">Clear Image</button>` : ''}
+                      <button type="button" class="btn btn-sm btn-danger mp-del-card" data-i="${ci}">Delete Card</button>
+                    </div>
+                  </div>
+                  <div class="form-grid">
+                    <div class="field full"><label>Image URL / Path</label><input type="text" class="mp-in" data-i="${ci}" data-k="image" value="${esc(card.image || '')}" placeholder="/uploads/menus/... or images/..."></div>
+                    <div class="field"><label>Eyebrow / Subtitle</label><input type="text" class="mp-in" data-i="${ci}" data-k="subtitle" value="${esc(card.subtitle || '')}" placeholder="e.g. New Collection"></div>
+                    <div class="field"><label>Card Title</label><input type="text" class="mp-in" data-i="${ci}" data-k="title" value="${esc(card.title || '')}" placeholder="e.g. Mugappu Chain"></div>
+                    <div class="field"><label>Destination URL / Link *</label><input type="text" class="mp-in" data-i="${ci}" data-k="url" value="${esc(card.url || '#/')}" placeholder="#/shop/..."></div>
+                    <div class="field">
+                      <label>Quick-Pick Link</label>
+                      <select class="mp-qpick" data-i="${ci}">
+                        <option value="">Select page or category...</option>
+                        ${quickUrls.map(([lbl, u]) => `<option value="${esc(u)}" ${card.url === u ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap">
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp-chk" data-i="${ci}" data-k="is_active" ${card.is_active !== false ? 'checked' : ''} style="width:auto"> Visible</label>
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp-chk" data-i="${ci}" data-k="open_in_new_tab" ${card.open_in_new_tab ? 'checked' : ''} style="width:auto"> Open in New Tab</label>
+                  </div>
+                </div>
+              `).join('') : '<p style="font-size:13px;color:var(--mut)">No image cards configured for this dropdown yet. Click <b>+ Add Image Card</b> to add a visual banner and link to this menu.</p>'}
+            ` : `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+                <small style="color:var(--mut)">Upload, replace, edit or delete images and destination URLs for any Main Menu, Dropdown, or Submenu item.</small>
+                <button class="btn btn-plum btn-sm" id="mi-save-all-btn" type="button">Save All Menu Item Images &amp; Links</button>
+              </div>
+              <div style="max-height:420px;overflow:auto;display:grid;gap:8px;padding-right:2px">
+                ${itemDraft.length ? itemDraft.map((it, idx) => `
+                  <div class="menu-tree-item" style="background:#fbf4ea;border-color:#e6d5c0;margin-bottom:0">
+                    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin-bottom:6px">
+                      <div style="display:flex;gap:10px;align-items:center">
+                        ${it.image
+                          ? `<img class="thumb" style="width:42px;height:42px;object-fit:cover;border-radius:6px" src="${esc(imgSrc(it.image))}" alt="">`
+                          : `<div class="thumb" style="width:42px;height:42px;display:grid;place-items:center;background:#efe2cf;color:var(--mut);font-size:10px;border-radius:6px">None</div>`}
+                        <div>
+                          <b>${esc(it.label)}</b>
+                          <div style="font-size:11.5px;color:var(--mut)">${esc(it.level)} &middot; ${esc(it.parentLabel)}</div>
+                        </div>
+                      </div>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                        <input type="file" class="mi-upload" data-i="${idx}" accept="image/jpeg,image/png,image/webp,image/gif" style="width:auto;max-width:170px">
+                        <button type="button" class="btn btn-sm btn-outline mi-pick" data-i="${idx}">Library</button>
+                        ${it.image ? `<button type="button" class="btn btn-sm btn-danger mi-del-img" data-i="${idx}">Delete Image</button>` : ''}
+                      </div>
+                    </div>
+                    <div class="form-grid">
+                      <div class="field"><label>Image URL</label><input type="text" class="mi-in" data-i="${idx}" data-k="image" value="${esc(it.image)}" placeholder="Leave blank for no image"></div>
+                      <div class="field"><label>Menu Destination URL *</label><input type="text" class="mi-in" data-i="${idx}" data-k="url" value="${esc(it.url)}" placeholder="#/shop/..."></div>
+                    </div>
+                  </div>
+                `).join('') : '<p style="font-size:13px;color:var(--mut)">No menu items found.</p>'}
+              </div>
+            `}
           </div>
         </div>
       </div>
@@ -3703,6 +3792,11 @@
       };
     }
 
+    const subPromosBtn = document.getElementById('mi-sub-promos');
+    const subItemsBtn = document.getElementById('mi-sub-items');
+    if (subPromosBtn) subPromosBtn.onclick = () => { state.menuImgSubtab = 'promos'; render(); };
+    if (subItemsBtn) subItemsBtn.onclick = () => { state.menuImgSubtab = 'items'; state.menuItemDraft = null; render(); };
+
     const mpSel = document.getElementById('mp-menu-sel');
     if (mpSel) {
       mpSel.onchange = () => {
@@ -3756,8 +3850,16 @@
         openMediaPicker(url => { if (mpCards[i]) { mpCards[i].image = url; render(); } }, 'menus');
       };
     });
+    root.querySelectorAll('.mp-clear-img').forEach(b => {
+      b.onclick = () => {
+        if (!confirm('Remove this image from the card?')) return;
+        const c = mpCards[Number(b.dataset.i)];
+        if (c) { c.image = ''; render(); }
+      };
+    });
     root.querySelectorAll('.mp-del-card').forEach(b => {
       b.onclick = () => {
+        if (!confirm('Delete this menu image card?')) return;
         mpCards.splice(Number(b.dataset.i), 1);
         render();
       };
@@ -3780,6 +3882,19 @@
     const mpSaveBtn = document.getElementById('mp-save-btn');
     if (mpSaveBtn) {
       mpSaveBtn.onclick = async () => {
+        for (let idx = 0; idx < mpCards.length; idx++) {
+          const card = mpCards[idx];
+          const urlVal = String(card.url || '').trim();
+          if (/^(?:javascript|vbscript|data):/i.test(urlVal)) {
+            return toast(`Card #${idx + 1}: Invalid destination URL protocol.`, true);
+          }
+          if (card.is_active !== false && !String(card.image || '').trim()) {
+            return toast(`Card #${idx + 1}: Visible cards must have an image URL (upload one, pick from library, or hide/delete the card).`, true);
+          }
+        }
+        mpSaveBtn.disabled = true;
+        const origTxt = mpSaveBtn.textContent;
+        mpSaveBtn.textContent = 'Saving...';
         try {
           const res = await api('/api/admin/content', {
             method: 'PUT',
@@ -3789,7 +3904,87 @@
           state.menuPromosDraft = null;
           toast('Menu images and destination links saved & synced');
           render();
+        } catch (err) {
+          toast(err.message, true);
+        } finally {
+          mpSaveBtn.disabled = false;
+          mpSaveBtn.textContent = origTxt;
+        }
+      };
+    }
+
+    // Menu Item Images & Links quick editor
+    const itemDraft = state.menuImgSubtab === 'items' ? ensureMenuItemDraft() : [];
+    root.querySelectorAll('.mi-in').forEach(inp => {
+      inp.oninput = () => {
+        const it = itemDraft[Number(inp.dataset.i)];
+        if (it) it[inp.dataset.k] = inp.value;
+      };
+    });
+    root.querySelectorAll('.mi-upload').forEach(inp => {
+      inp.onchange = async e => {
+        if (!e.target.files.length) return;
+        const fd = new FormData();
+        fd.append('folder', 'menus');
+        fd.append('files', e.target.files[0]);
+        try {
+          const res = await api('/api/admin/media/upload', { method: 'POST', body: fd });
+          const it = itemDraft[Number(inp.dataset.i)];
+          if (it) { it.image = res.files[0].url; render(); }
+          toast('Menu item image uploaded');
         } catch (err) { toast(err.message, true); }
+      };
+    });
+    root.querySelectorAll('.mi-pick').forEach(b => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.i);
+        openMediaPicker(url => {
+          if (itemDraft[idx]) { itemDraft[idx].image = url; render(); }
+        }, 'menus');
+      };
+    });
+    root.querySelectorAll('.mi-del-img').forEach(b => {
+      b.onclick = () => {
+        const it = itemDraft[Number(b.dataset.i)];
+        if (!it || !confirm(`Delete image assigned to "${it.label}"?`)) return;
+        it.image = '';
+        render();
+      };
+    });
+    const saveAllItemsBtn = document.getElementById('mi-save-all-btn');
+    if (saveAllItemsBtn) {
+      saveAllItemsBtn.onclick = async () => {
+        const nextImgs = {};
+        const urlUpdates = [];
+        for (const it of itemDraft) {
+          const u = String(it.url || '').trim() || '#/';
+          if (/^(?:javascript|vbscript|data):/i.test(u)) {
+            return toast(`"${it.label}": Invalid destination URL.`, true);
+          }
+          nextImgs[String(it.id)] = String(it.image || '').trim();
+          if (u !== it.orig_url) urlUpdates.push({ id: it.id, url: u });
+        }
+        saveAllItemsBtn.disabled = true;
+        const origTxt = saveAllItemsBtn.textContent;
+        saveAllItemsBtn.textContent = 'Saving...';
+        try {
+          const res = await api('/api/admin/content', {
+            method: 'PUT',
+            body: { header_config: { menu_item_images: nextImgs } }
+          });
+          state.content = res.content || state.content;
+          for (const upd of urlUpdates) {
+            await api(`/api/admin/menus/${upd.id}`, { method: 'PUT', body: { url: upd.url } });
+          }
+          state.menuItemDraft = null;
+          toast('Menu item images & links saved permanently');
+          await loadTabData('menus');
+        } catch (err) {
+          toast(err.message, true);
+        } finally {
+          saveAllItemsBtn.disabled = false;
+          saveAllItemsBtn.textContent = origTxt;
+        }
       };
     }
 

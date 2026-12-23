@@ -75,7 +75,7 @@ const isDupErr = err => Boolean(err && (err.code === 'ER_DUP_ENTRY' || err.errno
 const UPLOAD_ROOT = path.resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads');
 fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 
-const ALLOWED_FOLDERS = new Set(['products', 'categories', 'banners', 'content', 'rates', 'general', 'design', 'fonts']);
+const ALLOWED_FOLDERS = new Set(['products', 'categories', 'banners', 'content', 'rates', 'general', 'design', 'fonts', 'menus']);
 const ALLOWED_MIME = new Map([
   ['image/jpeg', '.jpg'],
   ['image/jpg', '.jpg'],
@@ -1781,6 +1781,9 @@ router.post('/menus', requireRole('super_admin', 'manager', 'editor'), asyncHand
   const url = String(b.url || '#/').trim();
   const parentId = b.parent_id ? Number(b.parent_id) : null;
   if (!label) return res.status(400).json({ error: 'Menu label is required.' });
+  if (/^(?:javascript|vbscript|data):/i.test(url)) {
+    return res.status(400).json({ error: 'Invalid menu URL protocol.' });
+  }
   if (await hasDuplicateMenuLabel(parentId, label)) {
     return res.status(409).json({ error: `Duplicate menu entry: "${label}" already exists under this parent.` });
   }
@@ -1825,6 +1828,10 @@ router.put('/menus/:id', requireRole('super_admin', 'manager', 'editor'), asyncH
   const b = req.body || {};
   const label = String(b.label ?? existing.label).trim();
   if (!label) return res.status(400).json({ error: 'Menu label is required.' });
+  const nextUrl = String(b.url ?? existing.url).trim();
+  if (/^(?:javascript|vbscript|data):/i.test(nextUrl)) {
+    return res.status(400).json({ error: 'Invalid menu URL protocol.' });
+  }
 
   const nextParentId = b.parent_id !== undefined ? (b.parent_id ? Number(b.parent_id) : null) : existing.parent_id;
   if (nextParentId && await isDescendantMenu(nextParentId, id)) {
